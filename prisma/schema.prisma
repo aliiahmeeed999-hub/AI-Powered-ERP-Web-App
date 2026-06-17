@@ -1,0 +1,502 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+model Organization {
+  id        String             @id @default(uuid())
+  name      String
+  slug      String             @unique
+  legalName String?            @map("legal_name")
+  status    OrganizationStatus @default(ACTIVE)
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  members       OrganizationMember[]
+  teams         Team[]
+  roles         Role[]
+  settings      Setting[]
+  clients       Client[]
+  products      Product[]
+  quotes        Quote[]
+  orders        Order[]
+  deliveryNotes DeliveryNote[]
+  invoices      Invoice[]
+  aiSessions    AISession[]
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+  auditLogs     AuditLog[]
+  uploads       Upload[]
+  subscriptions Subscription[]
+  counters      DocumentCounter[]
+
+  @@map("organizations")
+}
+
+model User {
+  id              String     @id @default(uuid())
+  email           String     @unique
+  passwordHash    String     @map("password_hash")
+  name            String
+  status          UserStatus @default(ACTIVE)
+  emailVerified   Boolean    @default(false) @map("email_verified")
+  emailVerifiedAt DateTime?  @map("email_verified_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  memberships    OrganizationMember[]
+  teamMembers    TeamMember[]
+  refreshTokens  RefreshToken[]
+  aiSessions     AISession[]
+  notifications  Notification[]
+  activityLogs   ActivityLog[]
+  auditLogs      AuditLog[]
+  uploads        Upload[]
+  passwordResets PasswordResetToken[]
+  emailTokens    EmailVerificationToken[]
+
+  @@map("users")
+}
+
+model OrganizationMember {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  roleId         String   @map("role_id")
+  isOwner        Boolean  @default(false) @map("is_owner")
+  joinedAt       DateTime @default(now()) @map("joined_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id])
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Team {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  name           String
+  description    String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+
+  @@index([organizationId])
+  @@map("teams")
+}
+
+model TeamMember {
+  id     String   @id @default(uuid())
+  teamId String   @map("team_id")
+  userId String   @map("user_id")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model Role {
+  id             String  @id @default(uuid())
+  organizationId String? @map("organization_id")
+  name           String
+  slug           String
+  description    String?
+  isSystem       Boolean @default(false) @map("is_system")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization?      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  permissions  RolePermission[]
+  members      OrganizationMember[]
+
+  @@unique([organizationId, slug])
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(uuid())
+  key         String @unique
+  name        String
+  description String?
+  module      String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_verification_tokens")
+}
+
+model Client {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  name           String
+  company        String
+  phone          String?
+  email          String?
+  city           String?
+  address        String?
+  status         String   @default("Actif")
+  revenue        Float    @default(0)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  quotes        Quote[]
+  orders        Order[]
+  deliveryNotes DeliveryNote[]
+  invoices      Invoice[]
+
+  @@index([organizationId])
+  @@index([organizationId, company])
+  @@map("clients")
+}
+
+model Product {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  name           String
+  category       String
+  price          Float
+  stock          String   @default("Illimité")
+  status         String   @default("Actif")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("products")
+}
+
+model Quote {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  client         String
+  date           String
+  amount         String
+  amountHt       Float    @map("amount_ht")
+  amountTtc      Float    @map("amount_ttc")
+  status         String   @default("Brouillon")
+  service        String?
+  lineItems      Json?    @map("line_items")
+  aiGenerated    Boolean  @default(false) @map("ai_generated")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientRef    Client       @relation(fields: [clientId], references: [id])
+  orders       Order[]
+
+  @@index([organizationId])
+  @@map("quotes")
+}
+
+model Order {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  quoteId        String?  @map("quote_id")
+  client         String
+  date           String
+  amount         String
+  amountTtc      Float    @map("amount_ttc")
+  status         String   @default("En attente")
+  deliveryStatus String   @default("Non expédié") @map("delivery_status")
+  service        String?
+  aiGenerated    Boolean  @default(false) @map("ai_generated")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientRef     Client         @relation(fields: [clientId], references: [id])
+  quote         Quote?         @relation(fields: [quoteId], references: [id])
+  deliveryNotes DeliveryNote[]
+
+  @@index([organizationId])
+  @@map("orders")
+}
+
+model DeliveryNote {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  orderId        String?  @map("order_id")
+  client         String
+  date           String
+  driver         String?
+  address        String?
+  status         String   @default("En préparation")
+  service        String?
+  aiGenerated    Boolean  @default(false) @map("ai_generated")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientRef    Client       @relation(fields: [clientId], references: [id])
+  order        Order?       @relation(fields: [orderId], references: [id])
+
+  @@index([organizationId])
+  @@map("delivery_notes")
+}
+
+model Invoice {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  client         String
+  date           String
+  dueDate        String   @map("due_date")
+  amount         String
+  status         String   @default("En attente")
+  paid           Float    @default(0)
+  total          Float
+  service        String?
+  lineItems      Json?    @map("line_items")
+  aiGenerated    Boolean  @default(false) @map("ai_generated")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientRef    Client       @relation(fields: [clientId], references: [id])
+
+  @@index([organizationId])
+  @@map("invoices")
+}
+
+model DocumentCounter {
+  organizationId String @map("organization_id")
+  prefix         String
+  value          Int    @default(0)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, prefix])
+  @@map("document_counters")
+}
+
+model AISession {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  userId             String?  @map("user_id")
+  prompt             String
+  extractedData      Json?    @map("extracted_data")
+  confidence         Float?
+  documentsGenerated Json?    @map("documents_generated")
+  status             String
+  documents          Json?
+  processingTimeMs   Int?     @map("processing_time_ms")
+  sourceType         String?  @map("source_type")
+  sourceFileName     String?  @map("source_file_name")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@map("ai_sessions")
+}
+
+model Setting {
+  id             String @id @default(uuid())
+  organizationId String @map("organization_id")
+  key            String
+  value          String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@map("settings")
+}
+
+model Notification {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  title          String
+  message        String?
+  link           String?
+  read           Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, userId])
+  @@map("notifications")
+}
+
+model Upload {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  size           Int
+  storageKey     String   @map("storage_key")
+  provider       String   @default("local")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([organizationId])
+  @@map("uploads")
+}
+
+model ActivityLog {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  metadata       Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@map("activity_logs")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  action         String
+  resource       String
+  resourceId     String?  @map("resource_id")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  metadata       Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
+
+model Subscription {
+  id             String             @id @default(uuid())
+  organizationId String             @unique @map("organization_id")
+  plan           String             @default("trial")
+  status         SubscriptionStatus @default(TRIAL)
+  amount         Float?
+  currency       String             @default("MAD")
+  currentPeriodEnd DateTime?        @map("current_period_end")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  billingRecords BillingRecord[]
+
+  @@map("subscriptions")
+}
+
+model BillingRecord {
+  id             String   @id @default(uuid())
+  subscriptionId String   @map("subscription_id")
+  amount         Float
+  currency       String   @default("MAD")
+  status         String
+  paidAt         DateTime? @map("paid_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@map("billing_records")
+}
+
+model ApiUsageLog {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  endpoint       String
+  method         String
+  statusCode     Int      @map("status_code")
+  tokensUsed     Int?     @map("tokens_used")
+  durationMs     Int?     @map("duration_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([organizationId, createdAt])
+  @@map("api_usage_logs")
+}

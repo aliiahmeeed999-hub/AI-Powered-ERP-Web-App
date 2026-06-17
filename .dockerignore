@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-server
+.git
+.env
+.env.local
+*.log
+storage/uploads/*
+!storage/uploads/.gitkeep
+.cursor
+terminals
+coverage
+*.md
+!README.md

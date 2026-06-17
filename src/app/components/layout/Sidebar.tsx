@@ -1,0 +1,192 @@
+import type { CSSProperties } from "react";
+import { NavLink } from "react-router";
+import {
+  LayoutDashboard,
+  Sparkles,
+  FileText,
+  Truck,
+  Receipt,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { BrandLogo } from "../brand/BrandLogo";
+
+interface NavItem {
+  name: string;
+  href: string;
+  icon: LucideIcon;
+  accent: string;
+  iconBg: string;
+  iconBgActive: string;
+}
+
+const navigation: NavItem[] = [
+  {
+    name: "Tableau de bord",
+    href: "/",
+    icon: LayoutDashboard,
+    accent: "#635BFF",
+    iconBg: "#F0EEFF",
+    iconBgActive: "#E0DBFF",
+  },
+  {
+    name: "Clients",
+    href: "/clients",
+    icon: Users,
+    accent: "#10B981",
+    iconBg: "#ECFDF5",
+    iconBgActive: "#D1FAE5",
+  },
+  {
+    name: "Devis",
+    href: "/quotes",
+    icon: FileText,
+    accent: "#6366F1",
+    iconBg: "#EEF2FF",
+    iconBgActive: "#DDE4FF",
+  },
+  {
+    name: "Bons de Livraison",
+    href: "/delivery-notes",
+    icon: Truck,
+    accent: "#F59E0B",
+    iconBg: "#FFFBEB",
+    iconBgActive: "#FEF3C7",
+  },
+  {
+    name: "Factures",
+    href: "/invoices",
+    icon: Receipt,
+    accent: "#3B82F6",
+    iconBg: "#EFF6FF",
+    iconBgActive: "#DBEAFE",
+  },
+];
+
+function NavIcon({ item, isActive }: { item: NavItem; isActive: boolean }) {
+  const Icon = item.icon;
+
+  return (
+    <div
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-[14px] transition-all duration-200 ease-out ${
+        isActive ? "scale-[1.02] shadow-[0_6px_16px_rgba(15,23,42,0.08)]" : "group-hover:scale-[1.02] group-hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]"
+      }`}
+      style={{
+        background: isActive
+          ? `linear-gradient(145deg, ${item.iconBgActive}, ${item.iconBg})`
+          : item.iconBg,
+        boxShadow: isActive ? `0 6px 16px ${item.accent}22` : undefined,
+      }}
+    >
+      <div
+        className="absolute inset-0 rounded-[14px] transition-opacity duration-200"
+        style={{
+          boxShadow: `inset 0 0 0 1px ${item.accent}33`,
+          opacity: isActive ? 1 : 0,
+        }}
+      />
+      <Icon
+        className="relative h-[18px] w-[18px] transition-all duration-200"
+        style={{ color: item.accent }}
+        strokeWidth={isActive ? 2.25 : 1.75}
+      />
+    </div>
+  );
+}
+
+function AIMagicFeatureLink() {
+  return (
+    <div className="px-5 pb-6">
+      <NavLink to="/ai-magic" className="block outline-none">
+        {({ isActive }) => (
+          <div className="group relative py-2">
+            <div
+              className={`pointer-events-none absolute -left-4 top-0 h-full w-[calc(100%+2rem)] transition-opacity duration-500 ${
+                isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+              }`}
+              style={{
+                background:
+                  "radial-gradient(ellipse 80% 70% at 20% 50%, rgba(99,102,241,0.1) 0%, transparent 72%)",
+              }}
+            />
+
+            <div className="relative flex items-center gap-3">
+              <Sparkles
+                className={`h-[18px] w-[18px] shrink-0 transition-all duration-300 ${
+                  isActive
+                    ? "text-[#4F46E5] drop-shadow-[0_0_8px_rgba(99,102,241,0.45)]"
+                    : "text-[#6366F1] group-hover:text-[#4F46E5]"
+                }`}
+                strokeWidth={2}
+              />
+              <div className="min-w-0">
+                <p
+                  className={`text-[15px] font-semibold tracking-tight transition-colors duration-200 ${
+                    isActive ? "text-[#312E81] dark:text-indigo-200" : "text-foreground group-hover:text-[#312E81] dark:group-hover:text-indigo-200"
+                  }`}
+                >
+                  Saisie Magique IA
+                </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                  Décrivez · l&apos;IA génère tout
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`relative mt-3 h-0.5 rounded-full bg-gradient-to-r from-[#6366F1] via-[#8B5CF6] to-[#F97316] transition-all duration-500 ease-out ${
+                isActive ? "w-full opacity-100" : "w-6 opacity-80 group-hover:w-full group-hover:opacity-100"
+              }`}
+            />
+          </div>
+        )}
+      </NavLink>
+    </div>
+  );
+}
+
+export function Sidebar() {
+  return (
+    <aside className="sticky top-0 flex h-screen w-[240px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] print:hidden">
+      <div className="shrink-0 px-5 pt-6 pb-2">
+        <NavLink to="/" className="mb-5 block transition-opacity hover:opacity-90">
+          <BrandLogo size="md" className="w-full justify-center lg:justify-start" />
+        </NavLink>
+      </div>
+
+      <div className="shrink-0">
+        <AIMagicFeatureLink />
+      </div>
+
+      <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-5 pb-6 pt-1">
+        <p className="mb-3 px-2 text-[10px] font-semibold uppercase tracking-[0.28em] text-muted-foreground">
+          Menu
+        </p>
+        {navigation.map((item) => (
+          <NavLink
+            key={item.name}
+            to={item.href}
+            end={item.href === "/"}
+            className={({ isActive }) =>
+              `group flex h-[52px] items-center gap-3.5 rounded-[16px] px-3 text-sm font-medium transition-all duration-200 ${
+                isActive
+                  ? "bg-[#EEF0FF] text-[#1E3A8A] shadow-[inset_3px_0_0_0_var(--nav-accent)] dark:bg-indigo-950/40 dark:text-indigo-200"
+                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              }`
+            }
+            style={({ isActive }) =>
+              isActive ? ({ "--nav-accent": item.accent } as CSSProperties) : undefined
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <NavIcon item={item} isActive={isActive} />
+                <span className="flex-1 text-sm leading-snug">{item.name}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+    </aside>
+  );
+}

@@ -1,0 +1,177 @@
+import type { AIGenerateResponse, AIHistoryStats, AISession, AIStatus } from "@/types/ai";
+import { apiFetch, getToken } from "./api";
+
+const API_BASE = "/api";
+
+async function uploadFetch<T>(path: string, formData: FormData): Promise<T> {
+  const token = getToken();
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let message = "Une erreur est survenue";
+    try {
+      const body = await response.json();
+      message = body.error ?? body.message ?? message;
+    } catch {
+      message = response.statusText || message;
+    }
+    throw new Error(message);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export type InputSourceType = "text" | "voice" | "document";
+
+export interface AIStreamProgress {
+  step: string;
+  message: string;
+}
+
+export interface AIStreamExtraction {
+  client: string;
+  service: string;
+  confidence: number;
+  provider: string;
+  model: string;
+}
+
+function parseSSEBlock(
+  block: string,
+  handlers: {
+    onProgress?: (data: AIStreamProgress) => void;
+    onExtraction?: (data: AIStreamExtraction) => void;
+    onComplete?: (data: AIGenerateResponse) => void;
+    onError?: (message: string) => void;
+  },
+): void {
+  const lines = block.split("\n");
+  let event = "message";
+  let dataLine = "";
+
+  for (const line of lines) {
+    if (line.startsWith("event: ")) event = line.slice(7).trim();
+    if (line.startsWith("data: ")) dataLine = line.slice(6);
+  }
+
+  if (!dataLine) return;
+  const data = JSON.parse(dataLine) as Record<string, unknown>;
+
+  if (event === "progress") handlers.onProgress?.(data as AIStreamProgress);
+  if (event === "extraction") handlers.onExtraction?.(data as AIStreamExtraction);
+  if (event === "complete") handlers.onComplete?.(data as AIGenerateResponse);
+  if (event === "error") handlers.onError?.(String(data.message ?? "Erreur de génération"));
+}
+
+export async function generateDocumentsStream(
+  prompt: string,
+  options?: { clientId?: string; sourceType?: InputSourceType; sourceFileName?: string },
+  handlers?: {
+    onProgress?: (data: AIStreamProgress) => void;
+    onExtraction?: (data: AIStreamExtraction) => void;
+  },
+): Promise<AIGenerateResponse> {
+  const token = getToken();
+  const response = await fetch(`${API_BASE}/ai/generate/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      prompt,
+      clientId: options?.clientId,
+      sourceType: options?.sourceType ?? "text",
+      sourceFileName: options?.sourceFileName,
+    }),
+  });
+
+  if (!response.ok) {
+    let message = "Une erreur est survenue";
+    try {
+      const body = await response.json();
+      message = body.error ?? body.message ?? message;
+    } catch {
+      message = response.statusText || message;
+    }
+    throw new Error(message);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Streaming non supporté par le navigateur");
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: AIGenerateResponse | null = null;
+  let streamError: string | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      parseSSEBlock(block, {
+        ...handlers,
+        onComplete: (data) => {
+          result = data;
+        },
+        onError: (message) => {
+          streamError = message;
+        },
+      });
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+
+  if (streamError) throw new Error(streamError);
+  if (!result) throw new Error("Réponse incomplète du serveur");
+  return result;
+}
+
+export async function generateDocuments(
+  prompt: string,
+  options?: { clientId?: string; sourceType?: InputSourceType; sourceFileName?: string },
+): Promise<AIGenerateResponse> {
+  return apiFetch<AIGenerateResponse>("/ai/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      prompt,
+      clientId: options?.clientId,
+      sourceType: options?.sourceType ?? "text",
+      sourceFileName: options?.sourceFileName,
+    }),
+  });
+}
+
+export async function transcribeVoice(audioBlob: Blob): Promise<{ text: string }> {
+  const formData = new FormData();
+  formData.append("audio", audioBlob, "recording.webm");
+  return uploadFetch<{ text: string }>("/ai/transcribe", formData);
+}
+
+export async function extractDocument(file: File): Promise<{ text: string; fileName: string }> {
+  const formData = new FormData();
+  formData.append("document", file);
+  return uploadFetch<{ text: string; fileName: string }>("/ai/extract-document", formData);
+}
+
+export async function fetchAIHistory(): Promise<AISession[]> {
+  return apiFetch<AISession[]>("/ai/history");
+}
+
+export async function fetchAIHistoryStats(): Promise<AIHistoryStats> {
+  return apiFetch<AIHistoryStats>("/ai/history/stats");
+}
+
+export async function fetchAIStatus(refresh = false): Promise<AIStatus> {
+  const query = refresh ? "?refresh=1" : "";
+  return apiFetch<AIStatus>(`/ai/status${query}`);
+}

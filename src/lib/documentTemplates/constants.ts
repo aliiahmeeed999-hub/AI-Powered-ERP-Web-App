@@ -1,0 +1,15 @@
+export const INFO_JOB_COMPANY = {
+  name: "INFO JOB SERVICE",
+  address: "26 AV MERS SULTAN ETG 1 APPT 3 CASABLANCA",
+  phone: "0674 96 45 45",
+  capital: "100.000",
+  if: "45873538",
+  tp: "34173905",
+  rc: "465971 CASA",
+  ice: "002559179000020",
+  city: "CASABLANCA",
+  defaultContact: "ZAKARIA",
+  defaultClientIce: "000221005000014",
+  footer:
+    "INFO JOB SERVICE ,Adresse: 26 AV MERS SULTAN ETG 1 APPT 3 CASABLANCA // TEL :0674 96 45 45 CAPITAL: 100.000 IF: 45873538 TP: 34173905 RC:465971 CASA / ICE : 002559179000020",
+} as const;
