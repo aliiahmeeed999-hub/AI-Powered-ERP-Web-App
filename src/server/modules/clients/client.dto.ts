@@ -5,6 +5,7 @@ export const createClientSchema = z.object({
   company: z.string().min(1, "Entreprise requise"),
   phone: z.string().optional().nullable(),
   email: z.string().email().optional().nullable().or(z.literal("")),
+  ice: z.string().optional().nullable(),
   city: z.string().optional().nullable(),
   address: z.string().optional().nullable(),
   status: z.string().optional(),

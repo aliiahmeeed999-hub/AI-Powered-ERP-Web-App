@@ -1,6 +1,7 @@
 import { prisma } from "../../lib/prisma.js";
 import { getDocumentStats } from "../documents/document.service.js";
 import { getAIHistoryStats } from "../ai/ai.service.js";
+import { getTopClientsByDocumentRevenue } from "../../lib/clientRevenue.js";
 
 export async function getDashboard(organizationId: string) {
   const [docStats, aiStats, clientCount, recentQuotes, recentInvoices, recentDeliveries, topClients] =
@@ -26,14 +27,8 @@ export async function getDashboard(organizationId: string) {
         orderBy: { createdAt: "desc" },
         take: 8,
       }),
-      prisma.client.findMany({
-        where: { organizationId },
-        select: { company: true, revenue: true },
-        orderBy: { revenue: "desc" },
-        take: 5,
-      }),
+      getTopClientsByDocumentRevenue(organizationId, 5),
     ]);
-
   const recentActivity = [
     ...recentQuotes.map((q) => ({
       id: q.id,
@@ -89,7 +84,7 @@ export async function getDashboard(organizationId: string) {
       { name: "Bons de livraison", value: docStats.deliveries.total, color: "#F59E0B" },
       { name: "Factures", value: docStats.invoices.total, color: "#3B82F6" },
     ],
-    topClients: topClients.map((c) => ({ name: c.company, revenue: c.revenue })),
+    topClients,
     invoiceChart: recentInvoices
       .slice()
       .reverse()

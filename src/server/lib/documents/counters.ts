@@ -29,6 +29,10 @@ export async function nextDocumentNumber(
   if (prefix === "DEV") return `DEVIS ${padded}-${yearShort}`;
   if (prefix === "FAC") return `FA ${padded}-${yearShort}`;
   if (prefix === "BL") return `BL ${padded}-${yearShort}`;
+  if (prefix === "BC") return `BC ${padded}-${yearShort}`;
+  if (prefix === "PO") return `PO ${padded}-${yearShort}`;
+  if (prefix === "CTR") return `CTR ${padded}-${yearShort}`;
+  if (prefix === "RPT") return `RPT ${padded}-${yearShort}`;
 
   return `${prefix}-${year}-${String(value).padStart(3, "0")}`;
 }

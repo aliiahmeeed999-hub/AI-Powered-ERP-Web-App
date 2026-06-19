@@ -1,26 +1,48 @@
-<svg width="360" height="88" viewBox="0 0 360 88" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="INFO JOB SERVICE">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 558 274" role="img" aria-label="Info Job Services">
   <defs>
-    <linearGradient id="hexFill" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FF8A4C"/>
-      <stop offset="100%" stop-color="#F15A24"/>
+    <linearGradient id="tealMain" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3DD9E3"/>
+      <stop offset="100%" stop-color="#2EC4C6"/>
     </linearGradient>
-    <linearGradient id="hexShine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="tealFold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5DE4EC"/>
+      <stop offset="100%" stop-color="#2AB8BA"/>
     </linearGradient>
-    <filter id="logoShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#142B6A" flood-opacity="0.18"/>
-    </filter>
+    <linearGradient id="navyShield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A3A6B"/>
+      <stop offset="100%" stop-color="#0F2448"/>
+    </linearGradient>
   </defs>
 
-  <g filter="url(#logoShadow)">
-    <path d="M8 44L24 16H76L92 44L76 72H24L8 44Z" fill="url(#hexFill)" stroke="#142B6A" stroke-width="4" stroke-linejoin="round"/>
-    <path d="M14 44L27 20H73L86 44L73 68H27L14 44Z" fill="url(#hexShine)"/>
-    <path d="M38 34H62V38H38V34Z" fill="#142B6A" fill-opacity="0.85"/>
-    <path d="M34 42H66V46H34V42Z" fill="#142B6A" fill-opacity="0.85"/>
-    <path d="M38 50H62V54H38V50Z" fill="#142B6A" fill-opacity="0.85"/>
+  <!-- Icon -->
+  <g transform="translate(8, 24)">
+    <!-- Navy shield -->
+    <path
+      d="M78 18 C118 18, 132 52, 132 88 C132 124, 118 158, 78 176 C38 158, 24 124, 24 88 C24 52, 38 18, 78 18 Z"
+      fill="url(#navyShield)"
+    />
+    <!-- Teal left ribbon -->
+    <path
+      d="M18 34 L18 150 L52 150 L52 118 L86 118 L86 82 L52 82 L52 34 Z"
+      fill="url(#tealMain)"
+    />
+    <!-- Teal fold -->
+    <path
+      d="M52 150 L86 150 L69 176 Z"
+      fill="url(#tealFold)"
+    />
+    <!-- Teal accent block -->
+    <path
+      d="M52 82 L86 82 L86 118 L52 118 Z"
+      fill="#2EC4C6"
+      opacity="0.92"
+    />
   </g>
 
-  <text x="112" y="40" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0.14em" fill="#142B6A">INFO JOB</text>
-  <text x="112" y="66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="0.28em" fill="#F15A24">SERVICE</text>
+  <!-- Wordmark -->
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <text x="168" y="118" font-size="54" font-weight="700" fill="#2B6CB0" letter-spacing="-0.02em">Info</text>
+    <text x="278" y="118" font-size="54" font-weight="400" fill="#8B95A5" letter-spacing="-0.01em">Job</text>
+    <text x="168" y="188" font-size="46" font-weight="500" fill="#2EC4C6" letter-spacing="0.01em">Services</text>
+  </g>
 </svg>

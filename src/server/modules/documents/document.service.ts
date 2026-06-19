@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import type { Prisma } from "@prisma/client";
 import { AppError, NotFoundError } from "../../lib/errors.js";
 import {
   mapQuote,
@@ -7,11 +8,16 @@ import {
   mapInvoice,
 } from "../../lib/mappers.js";
 import { nextDocumentNumber } from "../../lib/documents/counters.js";
-import { formatAmountMad, formatDateFr } from "../../lib/formatters.js";
+import { formatAmountMad, formatDateFr, computeTtcFromHt } from "../../lib/formatters.js";
 import { findClientByCompany } from "../clients/client.service.js";
 import { createNotification } from "../notifications/notification.service.js";
-import type { BusinessExtraction } from "../../lib/openai.js";
-import type { CreateDocumentDto } from "./document.dto.js";
+import { logActivity } from "../../lib/activityLog.js";
+import type { BusinessExtraction, BusinessJob } from "../../lib/openai.js";
+import { upsertProductsFromJobs } from "../products/product.service.js";
+import { refreshClientRevenue } from "../../lib/clientRevenue.js";
+import type { CreateDocumentDto, LineItemDto, UpdateLineItemsDto, UpdateDeliveryNoteDto } from "./document.dto.js";
+
+import type { AISettings } from "../../lib/ai/aiSettings.js";
 
 const DOCUMENT_LABELS: Record<string, string> = {
   quote: "Devis",
@@ -19,54 +25,70 @@ const DOCUMENT_LABELS: Record<string, string> = {
   invoice: "Facture",
 };
 
-const DRIVERS = [
-  "Hassan Benali",
-  "Mohammed Idrissi",
-  "Ahmed Tazi",
-  "Youssef Alami",
-  "Karim Bennani",
-];
+const DEFAULT_DRIVER = "Non assigné";
 
 export function resolveSessionStatus(
   confidence: number,
-  requested: string[],
-  created: string[],
+  requestedCount: number,
+  createdCount: number,
+  options?: Pick<AISettings, "confidenceThreshold" | "autoValidation">,
 ): string {
-  if (created.length === 0) return "Échec";
-  if (confidence < 80) return "Révision requise";
-  if (created.length < requested.length) return "Partiel";
+  const threshold = options?.confidenceThreshold ?? 80;
+
+  if (createdCount === 0) return "Échec";
+  if (createdCount < requestedCount) return "Partiel";
+  if (options?.autoValidation === false) {
+    return confidence < threshold ? "Révision requise" : "Succès";
+  }
+  if (confidence < threshold) return "Révision requise";
   return "Succès";
 }
 
-export async function createDocumentsFromExtraction(
+export interface AIDocumentBatchResult {
+  client: string;
+  service: string;
+  amountHT: number | null;
+  documents: Record<string, unknown>;
+  documentsGenerated: string[];
+}
+
+async function createDocumentsForJob(
   organizationId: string,
+  job: BusinessJob,
   extraction: BusinessExtraction,
   userId?: string,
   clientId?: string,
-) {
+  aiSettings?: AISettings,
+): Promise<AIDocumentBatchResult> {
   const date = formatDateFr();
   const dueDate = formatDateFr(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
-  const amountHT = extraction.amountHT ?? 0;
-  const amountTTC = Math.round(amountHT * (1 + (extraction.vatRate ?? 0.2)));
+  const vatRate = extraction.vatRate ?? 0.2;
+  const amountHT = job.amountHT ?? 0;
+  const amountTTC = Math.round(amountHT * (1 + vatRate) * 100) / 100;
   const amountFormatted = amountHT > 0 ? formatAmountMad(amountTTC) : "Non spécifié";
-  const driver = DRIVERS[Math.floor(Math.random() * DRIVERS.length)];
+  const driver = DEFAULT_DRIVER;
+  const autoValidated =
+    aiSettings?.autoValidation !== false &&
+    extraction.confidence >= (aiSettings?.confidenceThreshold ?? 80);
+  const quoteStatus = "Brouillon";
+  const deliveryStatus = autoValidated ? "En transit" : "En préparation";
 
   let client;
-  let clientName = extraction.client;
+  let clientName = job.client;
 
   if (clientId) {
     client = await prisma.client.findFirst({ where: { id: clientId, organizationId } });
     if (!client) throw new NotFoundError("Client introuvable");
     clientName = client.company;
   } else {
-    client = await findClientByCompany(organizationId, extraction.client);
+    client = await findClientByCompany(organizationId, job.client);
     if (!client) {
-      const address = extraction.address || "Casablanca, Maroc";
+      const address = job.address || "Casablanca, Maroc";
       client = await prisma.client.create({
         data: {
           organizationId,
-          name: extraction.client,
-          company: extraction.client,
+          name: job.client,
+          company: job.client,
           city: "Casablanca",
           address,
           status: "Actif",
@@ -75,16 +97,23 @@ export async function createDocumentsFromExtraction(
     }
   }
 
-  const address = extraction.address || client.address || client.city || "Casablanca, Maroc";
-
+  const address = job.address || client.address || client.city || "Casablanca, Maroc";
   const documents: Record<string, unknown> = {};
   const documentsGenerated: string[] = [];
   const lineItems = [
     {
-      description: extraction.service,
+      description: job.service,
       quantity: 1,
       unitPrice: amountHT,
       total: amountHT,
+    },
+  ];
+  const deliveryLineItems = [
+    {
+      description: job.service,
+      quantity: 1,
+      unitPrice: 0,
+      total: 0,
     },
   ];
 
@@ -102,8 +131,8 @@ export async function createDocumentsFromExtraction(
             amount: amountFormatted,
             amountHt: amountHT,
             amountTtc: amountTTC,
-            status: "Brouillon",
-            service: extraction.service,
+            status: quoteStatus,
+            service: job.service,
             lineItems,
             aiGenerated: true,
           },
@@ -123,8 +152,9 @@ export async function createDocumentsFromExtraction(
             date,
             driver,
             address,
-            status: "En préparation",
-            service: extraction.service,
+            status: deliveryStatus,
+            service: job.service,
+            lineItems: deliveryLineItems,
             aiGenerated: true,
           },
         });
@@ -146,7 +176,9 @@ export async function createDocumentsFromExtraction(
             status: "En attente",
             paid: 0,
             total: amountTTC,
-            service: extraction.service,
+            amountHt: amountHT,
+            vatRate,
+            service: job.service,
             lineItems,
             aiGenerated: true,
           },
@@ -156,6 +188,8 @@ export async function createDocumentsFromExtraction(
       }
     }
   });
+
+  await refreshClientRevenue(organizationId, client!.id);
 
   if (userId && documentsGenerated.length > 0) {
     const firstId =
@@ -167,11 +201,73 @@ export async function createDocumentsFromExtraction(
       organizationId,
       userId,
       title: "Document généré",
-      message: `${documentsGenerated.join(", ")} créé(s) pour ${extraction.client}${firstId ? ` — ${firstId}` : ""}`,
+      message: `${documentsGenerated.join(", ")} créé(s) pour ${job.client}${firstId ? ` — ${firstId}` : ""}`,
+      category: "documents",
     });
   }
 
-  return { documents, documentsGenerated };
+  return {
+    client: job.client,
+    service: job.service,
+    amountHT: job.amountHT,
+    documents,
+    documentsGenerated,
+  };
+}
+
+export async function createDocumentsFromExtraction(
+  organizationId: string,
+  extraction: BusinessExtraction,
+  userId?: string,
+  clientId?: string,
+  onJobProgress?: (current: number, total: number, client: string) => void,
+  aiSettings?: AISettings,
+) {
+  const jobs = extraction.jobs?.length ? extraction.jobs : [];
+  if (jobs.length === 0) {
+    throw new AppError(422, "Aucun client extrait de la demande");
+  }
+
+  const productsSynced = await upsertProductsFromJobs(organizationId, jobs);
+
+  const batches: AIDocumentBatchResult[] = [];
+  const documentsGenerated: string[] = [];
+  const useClientId = jobs.length === 1 ? clientId : undefined;
+
+  for (let i = 0; i < jobs.length; i++) {
+    const job = jobs[i];
+    onJobProgress?.(i + 1, jobs.length, job.client);
+    const batch = await createDocumentsForJob(
+      organizationId,
+      job,
+      extraction,
+      userId,
+      useClientId,
+      aiSettings,
+    );
+    batches.push(batch);
+    documentsGenerated.push(...batch.documentsGenerated);
+  }
+
+  const firstBatch = batches[0];
+  const documents: Record<string, unknown> = {
+    ...firstBatch.documents,
+    batches: batches.map((batch) => ({
+      client: batch.client,
+      service: batch.service,
+      amountHT: batch.amountHT,
+      documents: batch.documents,
+    })),
+  };
+
+  return {
+    documents,
+    documentsGenerated,
+    batches,
+    totalDocuments: documentsGenerated.length,
+    clientCount: jobs.length,
+    productsSynced,
+  };
 }
 
 async function resolveClient(organizationId: string, clientId: string) {
@@ -180,8 +276,71 @@ async function resolveClient(organizationId: string, clientId: string) {
   return client;
 }
 
+function normalizeStoredLineItems(items: LineItemDto[]) {
+  return items.map((item) => {
+    const discount = item.discount ?? 0;
+    const subtotal = item.quantity * item.unitPrice;
+    const total = Math.round(subtotal * (1 - discount / 100) * 100) / 100;
+    return {
+      description: item.description.trim(),
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      discount,
+      total,
+      ...(item.productId ? { productId: item.productId } : {}),
+    };
+  });
+}
+
+function normalizeDeliveryLineItems(items: LineItemDto[]) {
+  return normalizeStoredLineItems(items).map((item) => ({
+    ...item,
+    unitPrice: 0,
+    total: 0,
+  }));
+}
+
+function resolveDocumentLineData(data: CreateDocumentDto, type?: "delivery_note", vatRate = 0.2) {
+  if (data.lineItems?.length) {
+    const lineItems =
+      type === "delivery_note"
+        ? normalizeDeliveryLineItems(data.lineItems)
+        : normalizeStoredLineItems(data.lineItems);
+    const amountHT =
+      type === "delivery_note"
+        ? 0
+        : Math.round(lineItems.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+    const amountTTC = computeTtcFromHt(amountHT, vatRate);
+    const service = lineItems.map((item) => item.description).join(", ");
+    return { lineItems, amountHT, amountTTC, service, vatRate };
+  }
+
+  const amountHT = data.amountHT ?? 0;
+  const amountTTC = computeTtcFromHt(amountHT, vatRate);
+  const service = data.service?.trim() ?? "";
+  const lineItems =
+    type === "delivery_note"
+      ? [{ description: service, quantity: 1, unitPrice: 0, total: 0 }]
+      : buildLineItems(service, amountHT);
+  return { lineItems, amountHT, amountTTC, service, vatRate };
+}
+
 function buildLineItems(service: string, amountHT: number) {
   return [{ description: service, quantity: 1, unitPrice: amountHT, total: amountHT }];
+}
+
+function resolveLineItemsUpdate(data: UpdateLineItemsDto, vatRate = 0.2) {
+  const lineItems = normalizeStoredLineItems(data.lineItems);
+  const amountHT = Math.round(lineItems.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+  const amountTTC = computeTtcFromHt(amountHT, vatRate);
+  const service = lineItems.map((item) => item.description).join(", ");
+  return { lineItems, amountHT, amountTTC, service, vatRate };
+}
+
+function resolveDeliveryLineItemsUpdate(data: UpdateLineItemsDto) {
+  const lineItems = normalizeDeliveryLineItems(data.lineItems);
+  const service = lineItems.map((item) => item.description).join(", ");
+  return { lineItems, service };
 }
 
 async function enrichWithClient<T extends { clientId: string }>(document: T) {
@@ -189,14 +348,15 @@ async function enrichWithClient<T extends { clientId: string }>(document: T) {
   return {
     ...document,
     clientPhone: client?.phone ?? null,
-    clientIce: null as string | null,
+    clientEmail: client?.email ?? null,
+    clientIce: client?.ice ?? null,
+    contactName: client?.name ?? null,
   };
 }
 
 export async function createQuote(organizationId: string, data: CreateDocumentDto) {
   const client = await resolveClient(organizationId, data.clientId);
-  const amountHT = data.amountHT;
-  const amountTTC = Math.round(amountHT * 1.2);
+  const { lineItems, amountHT, amountTTC, service } = resolveDocumentLineData(data);
   const id = await nextDocumentNumber(organizationId, "DEV");
   const row = await prisma.quote.create({
     data: {
@@ -209,17 +369,17 @@ export async function createQuote(organizationId: string, data: CreateDocumentDt
       amountHt: amountHT,
       amountTtc: amountTTC,
       status: "Brouillon",
-      service: data.service,
-      lineItems: buildLineItems(data.service, amountHT),
+      service,
+      lineItems,
     },
   });
+  await refreshClientRevenue(organizationId, client.id);
   return mapQuote(row);
 }
 
 export async function createOrder(organizationId: string, data: CreateDocumentDto) {
   const client = await resolveClient(organizationId, data.clientId);
-  const amountHT = data.amountHT;
-  const amountTTC = Math.round(amountHT * 1.2);
+  const { lineItems, amountHT, amountTTC, service } = resolveDocumentLineData(data);
   const id = await nextDocumentNumber(organizationId, "BC");
   const row = await prisma.order.create({
     data: {
@@ -229,10 +389,12 @@ export async function createOrder(organizationId: string, data: CreateDocumentDt
       client: client.company,
       date: formatDateFr(),
       amount: formatAmountMad(amountTTC),
+      amountHt: amountHT,
       amountTtc: amountTTC,
       status: "Confirmé",
       deliveryStatus: "En préparation",
-      service: data.service,
+      service,
+      lineItems,
     },
   });
   return mapOrder(row);
@@ -240,7 +402,8 @@ export async function createOrder(organizationId: string, data: CreateDocumentDt
 
 export async function createDeliveryNote(organizationId: string, data: CreateDocumentDto) {
   const client = await resolveClient(organizationId, data.clientId);
-  const driver = DRIVERS[Math.floor(Math.random() * DRIVERS.length)];
+  const { lineItems, service } = resolveDocumentLineData(data, "delivery_note");
+  const driver = DEFAULT_DRIVER;
   const id = await nextDocumentNumber(organizationId, "BL");
   const row = await prisma.deliveryNote.create({
     data: {
@@ -252,7 +415,8 @@ export async function createDeliveryNote(organizationId: string, data: CreateDoc
       driver,
       address: client.address ?? client.city ?? "Casablanca, Maroc",
       status: "En préparation",
-      service: data.service,
+      service,
+      lineItems,
     },
   });
   return mapDeliveryNote(row);
@@ -260,8 +424,7 @@ export async function createDeliveryNote(organizationId: string, data: CreateDoc
 
 export async function createInvoice(organizationId: string, data: CreateDocumentDto) {
   const client = await resolveClient(organizationId, data.clientId);
-  const amountHT = data.amountHT;
-  const amountTTC = Math.round(amountHT * 1.2);
+  const { lineItems, amountHT, amountTTC, service, vatRate } = resolveDocumentLineData(data);
   const id = await nextDocumentNumber(organizationId, "FAC");
   const row = await prisma.invoice.create({
     data: {
@@ -275,10 +438,13 @@ export async function createInvoice(organizationId: string, data: CreateDocument
       status: "En attente",
       paid: 0,
       total: amountTTC,
-      service: data.service,
-      lineItems: buildLineItems(data.service, amountHT),
+      amountHt: amountHT,
+      vatRate,
+      service,
+      lineItems,
     },
   });
+  await refreshClientRevenue(organizationId, client.id);
   return mapInvoice(row);
 }
 
@@ -309,19 +475,9 @@ export async function getQuote(organizationId: string, id: string) {
   return enrichWithClient(mapQuote(row));
 }
 
-export async function updateQuoteStatus(organizationId: string, id: string, status: string) {
-  const existing = await prisma.quote.findFirst({ where: { id, organizationId } });
-  if (!existing) return null;
-  const row = await prisma.quote.update({ where: { id }, data: { status } });
-  return mapQuote(row);
-}
-
-export async function convertQuoteToOrder(organizationId: string, id: string) {
+export async function convertQuoteToOrder(organizationId: string, id: string, userId?: string) {
   const quote = await getQuote(organizationId, id);
   if (!quote) throw new NotFoundError("Devis introuvable");
-  if (quote.status !== "Accepté") {
-    throw new AppError(400, "Seuls les devis acceptés peuvent être convertis");
-  }
 
   const orderId = await nextDocumentNumber(organizationId, "BC");
   const row = await prisma.order.create({
@@ -333,14 +489,70 @@ export async function convertQuoteToOrder(organizationId: string, id: string) {
       client: quote.client,
       date: quote.date,
       amount: quote.amount,
+      amountHt: quote.amountHT ?? 0,
       amountTtc: quote.amountTTC ?? 0,
       status: "Confirmé",
       deliveryStatus: "En préparation",
       service: quote.service,
+      lineItems: (quote.lineItems ?? undefined) as Prisma.InputJsonValue | undefined,
       aiGenerated: quote.aiGenerated,
     },
   });
+
+  if (userId) {
+    await logActivity({
+      organizationId,
+      userId,
+      action: "quote.converted_to_order",
+      entityType: "order",
+      entityId: orderId,
+      metadata: { quoteId: id },
+    });
+  }
+
   return mapOrder(row);
+}
+
+export async function convertQuoteToInvoice(organizationId: string, id: string, userId?: string) {
+  const quote = await getQuote(organizationId, id);
+  if (!quote) throw new NotFoundError("Devis introuvable");
+
+  const invoiceId = await nextDocumentNumber(organizationId, "FAC");
+  const amountHT = quote.amountHT ?? 0;
+  const amountTTC = quote.amountTTC ?? computeTtcFromHt(amountHT);
+  const vatRate = amountHT > 0 ? Math.round(((amountTTC - amountHT) / amountHT) * 10000) / 10000 : 0.2;
+  const row = await prisma.invoice.create({
+    data: {
+      id: invoiceId,
+      organizationId,
+      clientId: quote.clientId,
+      client: quote.client,
+      date: formatDateFr(),
+      dueDate: formatDateFr(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
+      amount: formatAmountMad(amountTTC),
+      status: "En attente",
+      paid: 0,
+      total: amountTTC,
+      amountHt: amountHT,
+      vatRate,
+      service: quote.service,
+      lineItems: (quote.lineItems ?? undefined) as Prisma.InputJsonValue | undefined,
+      aiGenerated: quote.aiGenerated,
+    },
+  });
+
+  if (userId) {
+    await logActivity({
+      organizationId,
+      userId,
+      action: "quote.converted_to_invoice",
+      entityType: "invoice",
+      entityId: invoiceId,
+      metadata: { quoteId: id },
+    });
+  }
+
+  return mapInvoice(row);
 }
 
 export async function listOrders(organizationId: string, search?: string) {
@@ -354,7 +566,7 @@ export async function listOrders(organizationId: string, search?: string) {
 export async function getOrder(organizationId: string, id: string) {
   const row = await prisma.order.findFirst({ where: { id, organizationId } });
   if (!row) return null;
-  return mapOrder(row);
+  return enrichWithClient(mapOrder(row));
 }
 
 export async function shipOrder(organizationId: string, id: string) {
@@ -396,17 +608,100 @@ export async function getInvoice(organizationId: string, id: string) {
 }
 
 export async function remindInvoice(organizationId: string, id: string, userId: string) {
-  const invoice = await getInvoice(organizationId, id);
-  if (!invoice) throw new NotFoundError("Facture introuvable");
+  const { sendInvoiceReminderByEmail } = await import("./document.email.service.js");
+  return sendInvoiceReminderByEmail(organizationId, id, userId);
+}
 
-  await createNotification({
-    organizationId,
-    userId,
-    title: "Relance envoyée",
-    message: `Relance envoyée pour ${id} — ${invoice.client}`,
+export async function updateInvoiceStatus(organizationId: string, id: string, status: string) {
+  const existing = await prisma.invoice.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const paid = status === "Payée" ? existing.total : status === "Partiellement payée" ? existing.paid : 0;
+  const row = await prisma.invoice.update({
+    where: { id },
+    data: { status, paid },
   });
+  return enrichWithClient(mapInvoice(row));
+}
 
-  return invoice;
+export async function updateQuoteLineItems(
+  organizationId: string,
+  id: string,
+  data: UpdateLineItemsDto,
+) {
+  const existing = await prisma.quote.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const { lineItems, amountHT, amountTTC, service } = resolveLineItemsUpdate(data);
+  const row = await prisma.quote.update({
+    where: { id },
+    data: {
+      lineItems,
+      amountHt: amountHT,
+      amountTtc: amountTTC,
+      amount: formatAmountMad(amountTTC),
+      service,
+    },
+  });
+  return enrichWithClient(mapQuote(row));
+}
+
+export async function updateInvoiceLineItems(
+  organizationId: string,
+  id: string,
+  data: UpdateLineItemsDto,
+) {
+  const existing = await prisma.invoice.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const vatRate = existing.vatRate ?? 0.2;
+  const { lineItems, amountHT, amountTTC, service } = resolveLineItemsUpdate(data, vatRate);
+  const row = await prisma.invoice.update({
+    where: { id },
+    data: {
+      lineItems,
+      total: amountTTC,
+      amountHt: amountHT,
+      amount: formatAmountMad(amountTTC),
+      service,
+    },
+  });
+  return enrichWithClient(mapInvoice(row));
+}
+
+export async function updateDeliveryNoteLineItems(
+  organizationId: string,
+  id: string,
+  data: UpdateLineItemsDto,
+) {
+  const existing = await prisma.deliveryNote.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const { lineItems: deliveryLineItems, service } = resolveDeliveryLineItemsUpdate(data);
+  const row = await prisma.deliveryNote.update({
+    where: { id },
+    data: { lineItems: deliveryLineItems, service },
+  });
+  return enrichWithClient(mapDeliveryNote(row));
+}
+
+export async function updateDeliveryNote(
+  organizationId: string,
+  id: string,
+  data: UpdateDeliveryNoteDto,
+) {
+  const existing = await prisma.deliveryNote.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const row = await prisma.deliveryNote.update({
+    where: { id },
+    data: {
+      ...(data.status !== undefined && { status: data.status }),
+      ...(data.driver !== undefined && { driver: data.driver.trim() }),
+      ...(data.address !== undefined && { address: data.address.trim() }),
+    },
+  });
+  return enrichWithClient(mapDeliveryNote(row));
 }
 
 export async function getDocumentStats(organizationId: string) {
@@ -485,4 +780,73 @@ export async function getDocumentStats(organizationId: string) {
       invoices: invoiceCount,
     },
   };
+}
+
+export async function updateOrder(
+  organizationId: string,
+  id: string,
+  data: { status?: string; deliveryStatus?: string },
+) {
+  const existing = await prisma.order.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+  const row = await prisma.order.update({
+    where: { id },
+    data: {
+      ...(data.status ? { status: data.status } : {}),
+      ...(data.deliveryStatus ? { deliveryStatus: data.deliveryStatus } : {}),
+    },
+  });
+  return enrichWithClient(mapOrder(row));
+}
+
+export async function updateOrderLineItems(
+  organizationId: string,
+  id: string,
+  data: UpdateLineItemsDto,
+) {
+  const existing = await prisma.order.findFirst({ where: { id, organizationId } });
+  if (!existing) return null;
+
+  const { lineItems, amountHT, amountTTC, service } = resolveLineItemsUpdate(data);
+  const row = await prisma.order.update({
+    where: { id },
+    data: {
+      lineItems,
+      amountHt: amountHT,
+      amountTtc: amountTTC,
+      amount: formatAmountMad(amountTTC),
+      service,
+    },
+  });
+  return enrichWithClient(mapOrder(row));
+}
+
+export async function deleteQuote(organizationId: string, id: string) {
+  const existing = await prisma.quote.findFirst({ where: { id, organizationId } });
+  if (!existing) return false;
+  await prisma.quote.delete({ where: { id } });
+  return true;
+}
+
+export async function deleteOrder(organizationId: string, id: string) {
+  const existing = await prisma.order.findFirst({ where: { id, organizationId } });
+  if (!existing) return false;
+  const linked = await prisma.deliveryNote.count({ where: { orderId: id } });
+  if (linked > 0) throw new AppError(409, "Impossible de supprimer: bons de livraison liés");
+  await prisma.order.delete({ where: { id } });
+  return true;
+}
+
+export async function deleteInvoice(organizationId: string, id: string) {
+  const existing = await prisma.invoice.findFirst({ where: { id, organizationId } });
+  if (!existing) return false;
+  await prisma.invoice.delete({ where: { id } });
+  return true;
+}
+
+export async function deleteDeliveryNote(organizationId: string, id: string) {
+  const existing = await prisma.deliveryNote.findFirst({ where: { id, organizationId } });
+  if (!existing) return false;
+  await prisma.deliveryNote.delete({ where: { id } });
+  return true;
 }

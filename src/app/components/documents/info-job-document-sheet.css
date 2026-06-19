@@ -20,8 +20,30 @@
   margin-bottom: 10mm;
 }
 
+.info-job-document__logo-wrap--left {
+  justify-content: flex-start;
+  margin-bottom: 0;
+}
+
+.info-job-document__delivery-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10mm;
+  margin-bottom: 4mm;
+}
+
+.info-job-document--delivery .info-job-document__meta {
+  margin-bottom: 6mm;
+}
+
+.info-job-document--delivery .info-job-document__client {
+  flex: 1;
+}
+
 .info-job-document__logo {
   width: 72mm;
+  max-height: 28mm;
   height: auto;
   object-fit: contain;
 }
@@ -61,6 +83,17 @@
 .info-job-document__ref-title {
   font-weight: 700;
   font-size: 12pt;
+  text-decoration: underline;
+}
+
+.info-job-document__issuer-name {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.info-job-document__issuer-phone {
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .info-job-document__table {
@@ -117,11 +150,16 @@
 }
 
 .info-job-document__spacer-row td {
-  height: 95mm;
+  height: 35mm;
   border-left: 1.5px solid var(--ijs-border);
   border-right: 1.5px solid var(--ijs-border);
   border-top: none;
   border-bottom: none;
+}
+
+.info-job-document__section-row td {
+  font-weight: 700;
+  background: #f8fafc;
 }
 
 .info-job-document__total-label {
@@ -167,6 +205,20 @@
   text-align: center;
 }
 
+.info-job-document--export {
+  min-height: auto !important;
+  height: auto !important;
+}
+
+.info-job-document--export .info-job-document__footer {
+  position: static;
+  margin-top: 6mm;
+}
+
+.info-job-document--export .info-job-document__spacer-row td {
+  height: 12mm;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -192,7 +244,18 @@
     top: 0;
     box-shadow: none !important;
     margin: 0 !important;
-    page-break-after: always;
+    min-height: auto !important;
+    height: auto !important;
+    page-break-after: auto;
+  }
+
+  .info-job-document__footer {
+    position: static;
+    margin-top: 6mm;
+  }
+
+  .info-job-document__spacer-row td {
+    height: 12mm;
   }
 
   .print-hidden {

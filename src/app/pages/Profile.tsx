@@ -210,12 +210,12 @@ export function Profile() {
         </form>
       </Card>
 
-      <Card className="rounded-[28px] border border-[#FFE4E4] bg-[#FFF8F8] p-8 shadow-sm">
+      <Card className="erp-danger-zone">
         <h2 className="text-lg font-semibold text-foreground">Session</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Déconnectez-vous de votre compte sur cet appareil.
         </p>
-        <Separator className="my-6 bg-[#FFE4E4]" />
+        <Separator className="my-6 bg-red-200 dark:bg-red-500/25" />
         <Button
           type="button"
           variant="destructive"

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building, Users, Shield, Sparkles, CreditCard, Bell, Loader2 } from "lucide-react";
+import { Building, Users, Shield, Sparkles, CreditCard, Bell, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
@@ -8,35 +8,37 @@ import { Label } from "../components/ui/label";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { Separator } from "../components/ui/separator";
-import { fetchSettings, updateSettings, fetchUsers, inviteUser } from "@/services/platformService";
+import { fetchSettings, updateSettings, fetchUsers, inviteUser, updateUser, uploadCompanyLogo } from "@/services/platformService";
 import { fetchInvoices } from "@/services/documentService";
+import { useAuth } from "@/contexts/AuthContext";
 
-const defaultSettings: Record<string, string> = {
-  companyName: "INFO JOB SERVICE",
-  companyLegalName: "Info Job Service SARL",
+const emptySettings: Record<string, string> = {
+  companyName: "",
+  companyLegalName: "",
   companyIce: "",
   companyRc: "",
-  companyAddress: "123 Boulevard Mohammed V",
+  companyAddress: "",
   companyCity: "Casablanca",
-  companyPhone: "+212 5 22 00 00 00",
-  companyEmail: "contact@infojob.ma",
+  companyPhone: "0674964545",
+  companyEmail: "",
+  companyIf: "",
+  companyTp: "",
+  companyCapital: "",
+  companyContact: "ZAKARIA MANSOUR",
+  companyLogoUrl: "",
   aiEnabled: "true",
   aiAutoValidation: "true",
   aiConfidenceThreshold: "85",
-  aiEmailProcessing: "true",
-  aiVoiceProcessing: "true",
-  aiMachineLearning: "true",
+  aiVoiceProcessing: "false",
+  aiMachineLearning: "false",
   notificationsQuotes: "true",
   notificationsPayments: "true",
   notificationsOverdue: "true",
   notificationsDocuments: "true",
   notificationsLowConfidence: "true",
-  notificationsWeeklyReport: "true",
-  notificationsMonthlyReport: "true",
+  notificationsWeeklyReport: "false",
+  notificationsMonthlyReport: "false",
   notificationsEmail: "true",
-  billingPlan: "Enterprise",
-  billingAmount: "2990",
-  billingCardLast4: "4242",
 };
 
 function parseBool(value: string | undefined, fallback = false) {
@@ -45,23 +47,27 @@ function parseBool(value: string | undefined, fallback = false) {
 }
 
 export function Settings() {
-  const [settings, setSettings] = useState<Record<string, string>>(defaultSettings);
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin" || user?.role === "owner";
+  const [settings, setSettings] = useState<Record<string, string>>(emptySettings);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
-  const [users, setUsers] = useState<Array<{ id: string; name: string; email: string; role: string; status: string }>>([]);
+  const [users, setUsers] = useState<Array<{ id: string; name: string; email: string; role: string; roleKey?: string; status: string }>>([]);
   const [roles, setRoles] = useState<Array<{ role: string; permissions: string[] }>>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "" });
-  const [paidInvoices, setPaidInvoices] = useState<Array<{ id: string; date: string; amount: string }>>([]);
+  const [editingUser, setEditingUser] = useState<{ id: string; name: string; role: string } | null>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [billingInvoices, setBillingInvoices] = useState<Array<{ id: string; date: string; amount: string }>>([]);
 
   useEffect(() => {
     Promise.all([fetchSettings(), fetchUsers(), fetchInvoices()])
       .then(([settingsData, usersData, invoices]) => {
-        setSettings({ ...defaultSettings, ...settingsData });
+        setSettings({ ...emptySettings, ...settingsData });
         setUsers(usersData.users);
         setRoles(usersData.roles);
-        setPaidInvoices(
-          invoices.filter((i) => i.status === "Payée").map((i) => ({ id: i.id, date: i.date, amount: i.amount })),
+        setBillingInvoices(
+          invoices.map((i) => ({ id: i.id, date: i.date, amount: i.amount })),
         );
       })
       .catch((err) => {
@@ -104,10 +110,43 @@ export function Settings() {
     }
   };
 
+  const handleLogoUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Format image requis (PNG, JPG)");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Fichier trop volumineux (max 2 Mo)");
+      return;
+    }
+    setLogoUploading(true);
+    try {
+      const result = await uploadCompanyLogo(file);
+      setSettings((prev) => ({ ...prev, ...result.settings, companyLogoUrl: result.logoUrl }));
+      toast.success("Logo mis à jour");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur lors du téléchargement");
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
+  const handleSaveUser = async () => {
+    if (!editingUser) return;
+    try {
+      const updated = await updateUser(editingUser.id, { name: editingUser.name, role: editingUser.role });
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)));
+      setEditingUser(null);
+      toast.success("Utilisateur mis à jour");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur");
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center p-6">
-        <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -216,6 +255,38 @@ export function Settings() {
                     onChange={(e) => setField("companyEmail", e.target.value)}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="company-if">IF (Identifiant Fiscal)</Label>
+                  <Input
+                    id="company-if"
+                    value={settings.companyIf}
+                    onChange={(e) => setField("companyIf", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="company-tp">TP (Taxe Professionnelle)</Label>
+                  <Input
+                    id="company-tp"
+                    value={settings.companyTp}
+                    onChange={(e) => setField("companyTp", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="company-capital">Capital social</Label>
+                  <Input
+                    id="company-capital"
+                    value={settings.companyCapital}
+                    onChange={(e) => setField("companyCapital", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="company-contact">Contact par défaut (documents)</Label>
+                  <Input
+                    id="company-contact"
+                    value={settings.companyContact}
+                    onChange={(e) => setField("companyContact", e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 
@@ -224,11 +295,37 @@ export function Settings() {
             <div>
               <h3 className="text-lg font-semibold mb-4">Logo & Branding</h3>
               <div className="flex items-center gap-6">
-                <div className="w-16 h-16 rounded-lg bg-gradient-to-br from-[#6D5DFC] to-[#8B5CF6] flex items-center justify-center">
-                  <Sparkles className="w-8 h-8 text-white" />
+                <div className="w-16 h-16 rounded-lg overflow-hidden bg-gradient-to-br from-[#6D5DFC] to-[#8B5CF6] flex items-center justify-center">
+                  {settings.companyLogoUrl ? (
+                    <img src={settings.companyLogoUrl} alt="Logo" className="h-full w-full object-contain bg-white dark:bg-white" />
+                  ) : (
+                    <Sparkles className="w-8 h-8 text-white" />
+                  )}
                 </div>
                 <div className="space-y-2">
-                  <Button variant="outline">Télécharger un logo</Button>
+                  <Label htmlFor="logo-upload" className="cursor-pointer">
+                    <Button variant="outline" asChild disabled={logoUploading}>
+                      <span>
+                        {logoUploading ? (
+                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                        ) : (
+                          <Upload className="h-4 w-4 mr-2" />
+                        )}
+                        Télécharger un logo
+                      </span>
+                    </Button>
+                  </Label>
+                  <input
+                    id="logo-upload"
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleLogoUpload(file);
+                      e.target.value = "";
+                    }}
+                  />
                   <p className="text-sm text-muted-foreground">PNG, JPG jusqu'à 2MB</p>
                 </div>
               </div>
@@ -236,7 +333,7 @@ export function Settings() {
 
             <div className="flex justify-end">
               <Button
-                className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
+                className="bg-primary hover:bg-primary/90"
                 disabled={saving === "company"}
                 onClick={() =>
                   saveSection("company", [
@@ -248,6 +345,10 @@ export function Settings() {
                     "companyCity",
                     "companyPhone",
                     "companyEmail",
+                    "companyIf",
+                    "companyTp",
+                    "companyCapital",
+                    "companyContact",
                   ])
                 }
               >
@@ -266,9 +367,11 @@ export function Settings() {
           <Card className="p-6 space-y-6">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">Gestion des Utilisateurs</h3>
-              <Button className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90" onClick={() => setInviteOpen(true)}>
-                Inviter un utilisateur
-              </Button>
+              {isAdmin ? (
+                <Button className="bg-primary hover:bg-primary/90" onClick={() => setInviteOpen(true)}>
+                  Inviter un utilisateur
+                </Button>
+              ) : null}
             </div>
 
             {inviteOpen && (
@@ -287,7 +390,7 @@ export function Settings() {
               {users.map((user) => (
                 <div key={user.id} className="flex items-center justify-between p-4 border border-border rounded-lg">
                   <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-[#6D5DFC] text-white flex items-center justify-center font-medium">
+                    <div className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center font-medium">
                       {user.name.charAt(0)}
                     </div>
                     <div>
@@ -297,12 +400,37 @@ export function Settings() {
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="text-sm">{user.role}</span>
-                    <span className="text-sm text-[#10B981]">{user.status}</span>
-                    <Button variant="outline" size="sm">Modifier</Button>
+                    <span className="text-sm erp-text-success">{user.status}</span>
+                    <Button variant="outline" size="sm" onClick={() => setEditingUser({ id: user.id, name: user.name, role: user.roleKey ?? "user" })}>
+                      Modifier
+                    </Button>
                   </div>
                 </div>
               ))}
             </div>
+
+            {editingUser && (
+              <div className="grid gap-3 rounded-lg border border-border p-4 md:grid-cols-3">
+                <Input
+                  placeholder="Nom"
+                  value={editingUser.name}
+                  onChange={(e) => setEditingUser((u) => (u ? { ...u, name: e.target.value } : u))}
+                />
+                <select
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={editingUser.role}
+                  onChange={(e) => setEditingUser((u) => (u ? { ...u, role: e.target.value } : u))}
+                >
+                  <option value="admin">admin</option>
+                  <option value="user">user</option>
+                  <option value="viewer">viewer</option>
+                </select>
+                <div className="md:col-span-3 flex gap-2 justify-end">
+                  <Button variant="outline" onClick={() => setEditingUser(null)}>Annuler</Button>
+                  <Button onClick={() => void handleSaveUser()}>Enregistrer</Button>
+                </div>
+              </div>
+            )}
           </Card>
         </TabsContent>
 
@@ -321,7 +449,7 @@ export function Settings() {
                     {roleData.permissions.map((permission, idx) => (
                       <span
                         key={idx}
-                        className="px-3 py-1 bg-[#6D5DFC]/10 text-[#6D5DFC] text-sm rounded-full"
+                        className="px-3 py-1 bg-primary/10 text-primary text-sm rounded-full"
                       >
                         {permission}
                       </span>
@@ -354,97 +482,87 @@ export function Settings() {
 
               <Separator />
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Auto-validation</p>
-                  <p className="text-sm text-muted-foreground">
-                    Valider automatiquement les documents avec un score ≥ 95%
-                  </p>
-                </div>
-                <Switch
-                  checked={parseBool(settings.aiAutoValidation, true)}
-                  onCheckedChange={(v) => setBoolField("aiAutoValidation", v)}
-                />
-              </div>
-
-              <Separator />
-
-              <div className="space-y-3">
-                <Label>Seuil de confiance minimum</Label>
-                <div className="flex items-center gap-4">
-                  <input
-                    type="range"
-                    min="70"
-                    max="100"
-                    value={settings.aiConfidenceThreshold}
-                    onChange={(e) => setField("aiConfidenceThreshold", e.target.value)}
-                    className="flex-1"
+              <div className={`space-y-6 ${parseBool(settings.aiEnabled, true) ? "" : "opacity-50 pointer-events-none"}`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium">Auto-validation</p>
+                    <p className="text-sm text-muted-foreground">
+                      Valider automatiquement les documents avec un score ≥ {settings.aiConfidenceThreshold}%
+                    </p>
+                  </div>
+                  <Switch
+                    checked={parseBool(settings.aiAutoValidation, true)}
+                    onCheckedChange={(v) => setBoolField("aiAutoValidation", v)}
+                    disabled={!parseBool(settings.aiEnabled, true)}
                   />
-                  <span className="font-medium w-12 text-center">
-                    {settings.aiConfidenceThreshold}%
-                  </span>
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  Les documents avec un score inférieur nécessiteront une validation manuelle
-                </p>
-              </div>
 
-              <Separator />
+                <Separator />
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Traitement des emails</p>
+                <div className="space-y-3">
+                  <Label>Seuil de confiance minimum</Label>
+                  <div className="flex items-center gap-4">
+                    <input
+                      type="range"
+                      min="70"
+                      max="100"
+                      value={settings.aiConfidenceThreshold}
+                      onChange={(e) => setField("aiConfidenceThreshold", e.target.value)}
+                      className="flex-1"
+                      disabled={!parseBool(settings.aiEnabled, true)}
+                    />
+                    <span className="font-medium w-12 text-center">
+                      {settings.aiConfidenceThreshold}%
+                    </span>
+                  </div>
                   <p className="text-sm text-muted-foreground">
-                    Analyser automatiquement les emails entrants
+                    Les documents avec un score inférieur nécessiteront une validation manuelle
                   </p>
                 </div>
-                <Switch
-                  checked={parseBool(settings.aiEmailProcessing, true)}
-                  onCheckedChange={(v) => setBoolField("aiEmailProcessing", v)}
-                />
-              </div>
 
-              <Separator />
+                <Separator />
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Reconnaissance vocale</p>
-                  <p className="text-sm text-muted-foreground">
-                    Activer la transcription des notes vocales
-                  </p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium">Reconnaissance vocale</p>
+                    <p className="text-sm text-muted-foreground">
+                      Activer la transcription des notes vocales
+                    </p>
+                  </div>
+                  <Switch
+                    checked={parseBool(settings.aiVoiceProcessing, true)}
+                    onCheckedChange={(v) => setBoolField("aiVoiceProcessing", v)}
+                    disabled={!parseBool(settings.aiEnabled, true)}
+                  />
                 </div>
-                <Switch
-                  checked={parseBool(settings.aiVoiceProcessing, true)}
-                  onCheckedChange={(v) => setBoolField("aiVoiceProcessing", v)}
-                />
-              </div>
 
-              <Separator />
+                <Separator />
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Apprentissage automatique</p>
-                  <p className="text-sm text-muted-foreground">
-                    Améliorer la précision avec vos données historiques
-                  </p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium">Apprentissage automatique</p>
+                    <p className="text-sm text-muted-foreground">
+                      Améliorer la précision avec vos données historiques
+                    </p>
+                  </div>
+                  <Switch
+                    checked={parseBool(settings.aiMachineLearning, false)}
+                    onCheckedChange={(v) => setBoolField("aiMachineLearning", v)}
+                    disabled={!parseBool(settings.aiEnabled, true)}
+                  />
                 </div>
-                <Switch
-                  checked={parseBool(settings.aiMachineLearning, true)}
-                  onCheckedChange={(v) => setBoolField("aiMachineLearning", v)}
-                />
               </div>
             </div>
 
             <div className="flex justify-end">
               <Button
-                className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
+                className="bg-primary hover:bg-primary/90"
                 disabled={saving === "ai"}
                 onClick={() =>
                   saveSection("ai", [
                     "aiEnabled",
                     "aiAutoValidation",
                     "aiConfidenceThreshold",
-                    "aiEmailProcessing",
                     "aiVoiceProcessing",
                     "aiMachineLearning",
                   ])
@@ -463,63 +581,26 @@ export function Settings() {
         {/* Billing */}
         <TabsContent value="billing">
           <Card className="p-6 space-y-6">
-            <h3 className="text-lg font-semibold">Facturation & Abonnement</h3>
-
-            <div className="p-6 bg-gradient-to-br from-[#6D5DFC]/10 to-[#8B5CF6]/10 rounded-lg border border-[#6D5DFC]/20">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h4 className="text-xl font-semibold">Plan {settings.billingPlan}</h4>
-                  <p className="text-sm text-muted-foreground">Utilisation illimitée</p>
-                </div>
-                <div className="text-right">
-                    <p className="text-2xl font-semibold">{Number(settings.billingAmount).toLocaleString("fr-FR")} MAD</p>
-                  <p className="text-sm text-muted-foreground">/mois</p>
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <p className="text-sm">Prochain renouvellement: 15 Juillet 2026</p>
-                <Button variant="outline">Changer de plan</Button>
-              </div>
-            </div>
-
-            <Separator />
+            <h3 className="text-lg font-semibold">Facturation</h3>
+            <p className="text-sm text-muted-foreground">
+              Historique des factures enregistrées dans la plateforme.
+            </p>
 
             <div>
-              <h4 className="font-semibold mb-4">Méthode de paiement</h4>
-              <div className="flex items-center justify-between p-4 border border-border rounded-lg">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-8 bg-gradient-to-br from-[#6D5DFC] to-[#8B5CF6] rounded flex items-center justify-center text-white text-xs font-bold">
-                    VISA
-                  </div>
-                  <div>
-                    <p className="font-medium">•••• •••• •••• {settings.billingCardLast4}</p>
-                    <p className="text-sm text-muted-foreground">Expire 12/27</p>
-                  </div>
-                </div>
-                <Button variant="outline" size="sm">Modifier</Button>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div>
-              <h4 className="font-semibold mb-4">Historique des paiements</h4>
+              <h4 className="font-semibold mb-4">Historique des factures</h4>
               <div className="space-y-3">
-                {paidInvoices.length > 0 ? (
-                  paidInvoices.map((payment) => (
-                    <div key={payment.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
+                {billingInvoices.length > 0 ? (
+                  billingInvoices.map((invoice) => (
+                    <div key={invoice.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
                       <div>
-                        <p className="font-medium">{payment.date}</p>
-                        <p className="text-sm text-muted-foreground">Plan {settings.billingPlan}</p>
+                        <p className="font-medium">{invoice.id}</p>
+                        <p className="text-sm text-muted-foreground">{invoice.date}</p>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <span className="font-medium">{payment.amount}</span>
-                        <span className="text-sm text-[#10B981]">Payé</span>
-                      </div>
+                      <span className="font-medium">{invoice.amount}</span>
                     </div>
                   ))
                 ) : (
-                  <p className="text-sm text-muted-foreground">Aucun paiement enregistré</p>
+                  <p className="text-sm text-muted-foreground">Aucune facture enregistrée</p>
                 )}
               </div>
             </div>
@@ -543,26 +624,6 @@ export function Settings() {
                     <Switch
                       checked={parseBool(settings.notificationsQuotes, true)}
                       onCheckedChange={(v) => setBoolField("notificationsQuotes", v)}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium">Factures payées</p>
-                      <p className="text-sm text-muted-foreground">Notification de paiement reçu</p>
-                    </div>
-                    <Switch
-                      checked={parseBool(settings.notificationsPayments, true)}
-                      onCheckedChange={(v) => setBoolField("notificationsPayments", v)}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium">Factures en retard</p>
-                      <p className="text-sm text-muted-foreground">Alerte pour les impayés</p>
-                    </div>
-                    <Switch
-                      checked={parseBool(settings.notificationsOverdue, true)}
-                      onCheckedChange={(v) => setBoolField("notificationsOverdue", v)}
                     />
                   </div>
                 </div>
@@ -627,14 +688,12 @@ export function Settings() {
 
             <div className="flex justify-end">
               <Button
-                className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
+                className="bg-primary hover:bg-primary/90"
                 disabled={saving === "notifications"}
                 onClick={() =>
                   saveSection("notifications", [
                     "notificationsEmail",
                     "notificationsQuotes",
-                    "notificationsPayments",
-                    "notificationsOverdue",
                     "notificationsDocuments",
                     "notificationsLowConfidence",
                     "notificationsWeeklyReport",

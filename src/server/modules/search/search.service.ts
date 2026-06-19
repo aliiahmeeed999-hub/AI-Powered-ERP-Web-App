@@ -71,21 +71,21 @@ export async function search(organizationId: string, query: string): Promise<Sea
       title: item.id,
       subtitle: item.client,
       type: "quote",
-      href: "/quotes",
+      href: `/quotes?id=${encodeURIComponent(item.id)}`,
     })),
     ...deliveryNotes.map((item) => ({
       id: item.id,
       title: item.id,
       subtitle: item.client,
       type: "delivery_note",
-      href: "/delivery-notes",
+      href: `/delivery-notes?id=${encodeURIComponent(item.id)}`,
     })),
     ...invoices.map((item) => ({
       id: item.id,
       title: item.id,
       subtitle: item.client,
       type: "invoice",
-      href: "/invoices",
+      href: `/invoices?id=${encodeURIComponent(item.id)}`,
     })),
   ];
 

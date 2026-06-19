@@ -15,10 +15,11 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().default(3001),
   DATABASE_URL: z.string().optional().transform(trimOptional),
-  LEGACY_SQLITE_ENABLED: z
-    .string()
-    .optional()
-    .transform((v) => v !== "false"),
+  SMTP_HOST: z.string().optional().transform(trimOptional),
+  SMTP_PORT: z.coerce.number().default(587),
+  SMTP_USER: z.string().optional().transform(trimOptional),
+  SMTP_PASSWORD: z.string().optional().transform(trimOptional),
+  SMTP_FROM: z.string().default("noreply@infojob.ma"),
   JWT_SECRET: z.string().min(16).optional().transform(trimOptional),
   JWT_REFRESH_SECRET: z.string().min(16).optional().transform(trimOptional),
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
@@ -48,6 +49,8 @@ export const isPostgresEnabled = Boolean(env.DATABASE_URL);
 
 export const isOpenAIConfigured = Boolean(env.OPENAI_API_KEY);
 
+export const isSmtpConfigured = Boolean(env.SMTP_HOST?.trim());
+
 export function requireJwtSecrets(): { accessSecret: string; refreshSecret: string } {
   if (!env.JWT_SECRET || !env.JWT_REFRESH_SECRET) {
     throw new Error("JWT_SECRET and JWT_REFRESH_SECRET are required when DATABASE_URL is set");
@@ -57,6 +60,18 @@ export function requireJwtSecrets(): { accessSecret: string; refreshSecret: stri
 
 export function validateProductionEnv(): void {
   if (env.NODE_ENV !== "production") return;
+
+  if (!env.DATABASE_URL) {
+    throw new Error("Production requires DATABASE_URL (PostgreSQL)");
+  }
+
+  if (!isSmtpConfigured) {
+    throw new Error("Production requires SMTP_HOST (and SMTP_USER/SMTP_PASSWORD for authenticated relays)");
+  }
+
+  if (env.SMTP_HOST && (!env.SMTP_USER || !env.SMTP_PASSWORD)) {
+    console.warn("SMTP_USER/SMTP_PASSWORD not set — only use unauthenticated relays in trusted environments");
+  }
 
   const weak = (value: string | undefined) =>
     !value || value.includes("change-me") || value.length < 32;

@@ -2,17 +2,15 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import type { InfoJobDocumentData } from "@/app/components/documents/InfoJobDocumentSheet";
 
+import { getDocumentReference } from "./formatters";
+
 function sanitizeFilename(value: string): string {
   return value.replace(/[<>:"/\\|?*]/g, "-").replace(/\s+/g, " ").trim();
 }
 
 export function buildDocumentFilename(data: InfoJobDocumentData): string {
-  const prefix =
-    data.type === "quote" ? "DEVIS" : data.type === "invoice" ? "FA" : "BL";
-  const reference = data.id.startsWith("DEVIS ") || data.id.startsWith("FA ")
-    ? data.id
-    : `${prefix} ${data.id}`;
-  return sanitizeFilename(`INFO JOB SERVICE - ${reference} ${data.client}.pdf`);
+  const reference = getDocumentReference(data.type, data.id);
+  return sanitizeFilename(`${reference} - ${data.client}.pdf`);
 }
 
 async function waitForImages(element: HTMLElement): Promise<void> {
@@ -38,42 +36,58 @@ export async function downloadDocumentPdf(
 ): Promise<void> {
   await waitForImages(element);
 
-  const canvas = await html2canvas(element, {
-    scale: 2,
-    useCORS: true,
-    backgroundColor: "#ffffff",
-    logging: false,
-    width: element.offsetWidth,
-    height: element.offsetHeight,
-    windowWidth: element.scrollWidth,
-    windowHeight: element.scrollHeight,
+  element.classList.add("info-job-document--export");
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });
 
-  const pdf = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-    compress: true,
-  });
+  try {
+    const captureHeight = element.scrollHeight;
 
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
-  const imgWidth = pageWidth;
-  const imgHeight = (canvas.height * pageWidth) / canvas.width;
-  const imgData = canvas.toDataURL("image/jpeg", 0.98);
+    const canvas = await html2canvas(element, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      logging: false,
+      width: element.offsetWidth,
+      height: captureHeight,
+      windowWidth: element.scrollWidth,
+      windowHeight: captureHeight,
+    });
 
-  let heightLeft = imgHeight;
-  let position = 0;
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
+      compress: true,
+    });
 
-  pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight, undefined, "FAST");
-  heightLeft -= pageHeight;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imgWidth = pageWidth;
+    const imgHeight = (canvas.height * pageWidth) / canvas.width;
+    const imgData = canvas.toDataURL("image/jpeg", 0.98);
+    const pageOverflowTolerance = 2;
 
-  while (heightLeft > 0) {
-    position = heightLeft - imgHeight;
-    pdf.addPage();
-    pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight, undefined, "FAST");
-    heightLeft -= pageHeight;
+    if (imgHeight <= pageHeight + pageOverflowTolerance) {
+      pdf.addImage(imgData, "JPEG", 0, 0, imgWidth, Math.min(imgHeight, pageHeight), undefined, "FAST");
+    } else {
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight, undefined, "FAST");
+      heightLeft -= pageHeight;
+
+      while (heightLeft > pageOverflowTolerance) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight, undefined, "FAST");
+        heightLeft -= pageHeight;
+      }
+    }
+
+    pdf.save(filename);
+  } finally {
+    element.classList.remove("info-job-document--export");
   }
-
-  pdf.save(filename);
 }

@@ -30,7 +30,7 @@ const EXTRACTION_SCHEMA = {
       description: "Score de confiance de 0 à 100 sur l'extraction",
     },
   },
-  required: ["client", "service", "amountHT", "documentsToCreate", "confidence"],
+  required: ["client", "service", "amountHT", "address", "vatRate", "documentsToCreate", "confidence"],
   additionalProperties: false,
 };
 

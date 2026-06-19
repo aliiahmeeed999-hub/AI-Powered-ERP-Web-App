@@ -7,6 +7,9 @@ import {
   Truck,
   Receipt,
   Users,
+  Package,
+  Settings,
+  History,
   type LucideIcon,
 } from "lucide-react";
 import { BrandLogo } from "../brand/BrandLogo";
@@ -38,6 +41,14 @@ const navigation: NavItem[] = [
     iconBgActive: "#D1FAE5",
   },
   {
+    name: "Produits & Services",
+    href: "/products",
+    icon: Package,
+    accent: "#8B5CF6",
+    iconBg: "#F5F3FF",
+    iconBgActive: "#EDE9FE",
+  },
+  {
     name: "Devis",
     href: "/quotes",
     icon: FileText,
@@ -60,6 +71,14 @@ const navigation: NavItem[] = [
     accent: "#3B82F6",
     iconBg: "#EFF6FF",
     iconBgActive: "#DBEAFE",
+  },
+  {
+    name: "Paramètres",
+    href: "/settings",
+    icon: Settings,
+    accent: "#64748B",
+    iconBg: "#F8FAFC",
+    iconBgActive: "#E2E8F0",
   },
 ];
 
@@ -96,7 +115,7 @@ function NavIcon({ item, isActive }: { item: NavItem; isActive: boolean }) {
 
 function AIMagicFeatureLink() {
   return (
-    <div className="px-5 pb-6">
+    <div className="space-y-2 px-5 pb-4">
       <NavLink to="/ai-magic" className="block outline-none">
         {({ isActive }) => (
           <div className="group relative py-2">
@@ -127,7 +146,7 @@ function AIMagicFeatureLink() {
                 >
                   Saisie Magique IA
                 </p>
-                <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                   Décrivez · l&apos;IA génère tout
                 </p>
               </div>
@@ -141,6 +160,19 @@ function AIMagicFeatureLink() {
           </div>
         )}
       </NavLink>
+      <NavLink
+        to="/ai-history"
+        className={({ isActive }) =>
+          `flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+            isActive
+              ? "bg-primary/10 font-medium text-primary"
+              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          }`
+        }
+      >
+        <History className="h-3.5 w-3.5 shrink-0" />
+        Historique des prompts
+      </NavLink>
     </div>
   );
 }
@@ -150,7 +182,7 @@ export function Sidebar() {
     <aside className="sticky top-0 flex h-screen w-[240px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] print:hidden">
       <div className="shrink-0 px-5 pt-6 pb-2">
         <NavLink to="/" className="mb-5 block transition-opacity hover:opacity-90">
-          <BrandLogo size="md" className="w-full justify-center lg:justify-start" />
+          <BrandLogo size="md" className="w-full" />
         </NavLink>
       </div>
 

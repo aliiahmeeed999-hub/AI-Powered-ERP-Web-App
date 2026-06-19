@@ -1,6 +1,7 @@
 import { prisma } from "../../lib/prisma.js";
 import { NotFoundError } from "../../lib/errors.js";
 import { emitNotification } from "../../realtime/socketServer.js";
+import { getSettings } from "../settings/settings.service.js";
 
 const LINK_ROUTES: Record<string, string> = {
   DEV: "/quotes",
@@ -8,12 +9,42 @@ const LINK_ROUTES: Record<string, string> = {
   FAC: "/invoices",
 };
 
+export type NotificationCategory =
+  | "quotes"
+  | "payments"
+  | "overdue"
+  | "documents"
+  | "lowConfidence"
+  | "general";
+
+const CATEGORY_SETTING: Record<NotificationCategory, string> = {
+  quotes: "notificationsQuotes",
+  payments: "notificationsPayments",
+  overdue: "notificationsOverdue",
+  documents: "notificationsDocuments",
+  lowConfidence: "notificationsLowConfidence",
+  general: "notificationsDocuments",
+};
+
 function deriveNotificationLink(title: string, message: string | null | undefined): string | null {
   const match = message?.match(/\b(DEV|BC|BL|FAC)-\d{4}-\d+\b/);
-  if (match) return LINK_ROUTES[match[1]] ?? null;
+  if (match) {
+    const docId = match[0];
+    const base = LINK_ROUTES[match[1]] ?? null;
+    return base ? `${base}?id=${encodeURIComponent(docId)}` : null;
+  }
   if (title === "Bienvenue") return "/";
   if (title === "Document généré" || title === "Génération IA") return "/ai-magic";
   return null;
+}
+
+async function isNotificationCategoryEnabled(
+  organizationId: string,
+  category: NotificationCategory,
+): Promise<boolean> {
+  const settings = await getSettings(organizationId);
+  const key = CATEGORY_SETTING[category];
+  return settings[key] !== "false";
 }
 
 export interface NotificationDTO {
@@ -64,7 +95,12 @@ export async function createNotification(input: {
   title: string;
   message?: string;
   link?: string;
-}): Promise<NotificationDTO> {
+  category?: NotificationCategory;
+}): Promise<NotificationDTO | null> {
+  const category = input.category ?? "general";
+  const enabled = await isNotificationCategoryEnabled(input.organizationId, category);
+  if (!enabled) return null;
+
   const row = await prisma.notification.create({
     data: {
       organizationId: input.organizationId,

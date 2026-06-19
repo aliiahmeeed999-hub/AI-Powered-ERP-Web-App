@@ -1,4 +1,4 @@
-export type QuoteStatus = "Brouillon" | "Envoyé" | "Accepté" | "Rejeté";
+export type QuoteStatus = "Brouillon";
 export type OrderStatus = "Confirmé" | "En attente" | "Annulé";
 export type DeliveryStatus = "En préparation" | "Expédié" | "En transit" | "Livré" | "Non expédié";
 export type DeliveryNoteStatus = "En préparation" | "En transit" | "Livré" | "Retardé";
@@ -12,6 +12,10 @@ export interface Quote {
   status: QuoteStatus;
   service?: string;
   amountHT?: number;
+  amountTTC?: number;
+  lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
+  clientPhone?: string | null;
+  clientEmail?: string | null;
   aiGenerated?: boolean;
 }
 
@@ -20,9 +24,12 @@ export interface Order {
   client: string;
   date: string;
   amount: string;
+  amountHT?: number;
+  amountTTC?: number;
   status: OrderStatus;
   deliveryStatus: DeliveryStatus;
   service?: string;
+  lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number; discount?: number }>;
   aiGenerated?: boolean;
 }
 
@@ -34,6 +41,11 @@ export interface DeliveryNote {
   address: string;
   status: DeliveryNoteStatus;
   service?: string;
+  lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
+  clientIce?: string | null;
+  contactName?: string | null;
+  clientPhone?: string | null;
+  clientEmail?: string | null;
   aiGenerated?: boolean;
 }
 
@@ -46,11 +58,15 @@ export interface Invoice {
   status: InvoiceStatus;
   paid: number;
   total: number;
+  amountHT?: number;
+  amountTTC?: number;
+  vatRate?: number;
   service?: string;
+  lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
+  clientPhone?: string | null;
+  clientEmail?: string | null;
   aiGenerated?: boolean;
 }
-
-export type DocumentType = "quote" | "delivery_note" | "invoice";
 
 export interface GeneratedDocuments {
   quote?: Quote;

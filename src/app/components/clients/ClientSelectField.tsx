@@ -75,7 +75,7 @@ export function ClientSelectField({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 text-[#6D5DFC] hover:text-[#6D5DFC]"
+            className="h-8 text-primary hover:text-primary"
             onClick={() => setCreateOpen(true)}
             disabled={disabled}
           >
@@ -86,7 +86,7 @@ export function ClientSelectField({
 
         {loading ? (
           <div className="flex h-10 items-center justify-center rounded-md border border-border">
-            <Loader2 className="h-4 w-4 animate-spin text-[#6D5DFC]" />
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
           </div>
         ) : clients.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">

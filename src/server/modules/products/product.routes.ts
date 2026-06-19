@@ -28,6 +28,15 @@ router.get(
 );
 
 router.post(
+  "/sync-catalog",
+  authorize(PERMISSIONS.PRODUCTS_WRITE),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    res.json(await productService.syncCatalogFromFile(orgId));
+  }),
+);
+
+router.post(
   "/",
   authorize(PERMISSIONS.PRODUCTS_WRITE),
   validateBody(createProductSchema),

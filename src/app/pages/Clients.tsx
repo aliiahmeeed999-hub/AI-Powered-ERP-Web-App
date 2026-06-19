@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Filter, Plus, Loader2 } from "lucide-react";
+import { Search, Plus, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Card } from "../components/ui/card";
@@ -54,7 +55,9 @@ export function Clients() {
       setClients(data.clients);
       setStats(data.stats);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors du chargement");
+      const message = err instanceof Error ? err.message : "Erreur lors du chargement";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -66,6 +69,7 @@ export function Clients() {
 
   const handleClientSaved = async () => {
     setEditTarget(null);
+    toast.success("Client enregistré");
     await loadClients(debouncedSearch);
   };
 
@@ -80,10 +84,13 @@ export function Clients() {
     setError(null);
     try {
       await deleteClient(deleteTarget.id);
+      toast.success(`Client « ${deleteTarget.name} » supprimé`);
       setDeleteTarget(null);
       await loadClients(debouncedSearch);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de la suppression");
+      const message = err instanceof Error ? err.message : "Erreur lors de la suppression";
+      setError(message);
+      toast.error(message);
     } finally {
       setDeleting(false);
     }
@@ -93,7 +100,7 @@ export function Clients() {
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-end">
         <Button
-          className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
+          className="bg-primary hover:bg-primary/90"
           onClick={() => {
             setEditTarget(null);
             setDialogOpen(true);
@@ -105,7 +112,7 @@ export function Clients() {
       </div>
 
       {error && (
-        <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
+        <Card className="erp-alert-error">{error}</Card>
       )}
 
       {/* Filters */}
@@ -120,10 +127,6 @@ export function Clients() {
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
-          <Button variant="outline">
-            <Filter className="w-4 h-4 mr-2" />
-            Filtres
-          </Button>
         </div>
       </Card>
 
@@ -131,7 +134,7 @@ export function Clients() {
       <Card>
         {loading ? (
           <div className="flex h-48 items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
         ) : clients.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
@@ -158,7 +161,7 @@ export function Clients() {
                   <TableCell>{client.phone}</TableCell>
                   <TableCell>{client.email}</TableCell>
                   <TableCell>{client.city}</TableCell>
-                  <TableCell className="font-medium text-[#10B981]">
+                  <TableCell className="font-medium erp-text-success">
                     {client.revenue}
                   </TableCell>
                   <TableCell className="w-12 text-right">

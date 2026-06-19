@@ -5,8 +5,8 @@ import { filterChartSlices } from "../../lib/chartUtils.js";
 
 describe("formatAmountMad", () => {
   it("formats MAD amounts with thousands separator", () => {
-    assert.equal(formatAmountMad(1800), "1 800 MAD");
-    assert.equal(formatAmountMad(125000), "125 000 MAD");
+    assert.equal(formatAmountMad(1800), "1 800,00 MAD");
+    assert.equal(formatAmountMad(125000), "125 000,00 MAD");
   });
 });
 

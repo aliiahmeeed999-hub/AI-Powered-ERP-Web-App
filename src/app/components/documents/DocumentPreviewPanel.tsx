@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "../ui/card";
 import { DocumentPrintActions } from "./DocumentPrintActions";
 import { InfoJobDocumentSheet, type InfoJobDocumentData } from "./InfoJobDocumentSheet";
@@ -6,14 +6,24 @@ import {
   buildDocumentFilename,
   downloadDocumentPdf,
 } from "@/lib/documentTemplates/downloadDocumentPdf";
+import { companyFromSettings, EMPTY_COMPANY, type CompanyProfile } from "@/lib/documentTemplates/constants";
+import { fetchSettings } from "@/services/platformService";
 
 interface DocumentPreviewPanelProps {
   title: string;
   data: InfoJobDocumentData | null;
+  hideTitle?: boolean;
 }
 
-export function DocumentPreviewPanel({ title, data }: DocumentPreviewPanelProps) {
+export function DocumentPreviewPanel({ title, data, hideTitle = false }: DocumentPreviewPanelProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const [company, setCompany] = useState<CompanyProfile>(EMPTY_COMPANY);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((settings) => setCompany(companyFromSettings(settings)))
+      .catch(() => setCompany(companyFromSettings({})));
+  }, []);
 
   const handleDownload = async () => {
     if (!data || !sheetRef.current) {
@@ -32,12 +42,14 @@ export function DocumentPreviewPanel({ title, data }: DocumentPreviewPanelProps)
 
   return (
     <Card className="overflow-hidden p-6 print:border-none print:bg-white print:shadow-none">
-      <h3 className="mb-4 text-lg font-semibold print-hidden">{title}</h3>
+      {!hideTitle && title ? (
+        <h3 className="mb-4 text-lg font-semibold print-hidden">{title}</h3>
+      ) : null}
       <div
         ref={sheetRef}
-        className="overflow-x-auto rounded-lg border border-border bg-slate-100 p-4 print:border-none print:bg-white print:p-0"
+        className="erp-doc-preview-shell print:border-none print:bg-white print:p-0"
       >
-        <InfoJobDocumentSheet data={data} />
+        <InfoJobDocumentSheet data={data} company={company} />
       </div>
       <DocumentPrintActions onDownload={handleDownload} />
     </Card>

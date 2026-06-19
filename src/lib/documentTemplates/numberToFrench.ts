@@ -68,6 +68,12 @@ function integerToFrench(value: number): string {
 }
 
 export function amountToFrenchWords(amount: number): string {
-  const rounded = Math.round(amount);
-  return `${integerToFrench(rounded)} dirham toutes taxes comprise`;
+  const dirhams = Math.floor(amount);
+  const centimes = Math.round((amount - dirhams) * 100);
+
+  if (centimes > 0) {
+    return `${integerToFrench(dirhams)} dirham${dirhams > 1 ? "s" : ""} et ${integerToFrench(centimes)} centime${centimes > 1 ? "s" : ""} toutes taxes comprise`;
+  }
+
+  return `${integerToFrench(dirhams)} dirham${dirhams > 1 ? "s" : ""} toutes taxes comprise`;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -18,6 +19,7 @@ const emptyForm = {
   company: "",
   phone: "",
   email: "",
+  ice: "",
   city: "",
   address: "",
 };
@@ -48,6 +50,7 @@ export function CreateClientDialog({
         company: client.company,
         phone: client.phone ?? "",
         email: client.email ?? "",
+        ice: client.ice ?? "",
         city: client.city ?? "",
         address: client.address ?? "",
       });
@@ -71,6 +74,7 @@ export function CreateClientDialog({
         company: form.company.trim(),
         phone: form.phone.trim() || undefined,
         email: form.email.trim() || undefined,
+        ice: form.ice.trim() || undefined,
         city: form.city.trim() || undefined,
         address: form.address.trim() || undefined,
         status: "Actif" as const,
@@ -83,7 +87,9 @@ export function CreateClientDialog({
       onSaved(saved);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de l'enregistrement");
+      const message = err instanceof Error ? err.message : "Erreur lors de l'enregistrement";
+      setError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
@@ -105,7 +111,7 @@ export function CreateClientDialog({
               id="client-name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Mohammed Al-Hassan"
+              placeholder="Nom du contact"
             />
           </div>
           <div className="space-y-2">
@@ -114,7 +120,7 @@ export function CreateClientDialog({
               id="client-company"
               value={form.company}
               onChange={(e) => setForm({ ...form, company: e.target.value })}
-              placeholder="HLV DAR BOUAZZA"
+              placeholder="Nom de l'entreprise"
             />
           </div>
           <div className="space-y-2">
@@ -133,6 +139,15 @@ export function CreateClientDialog({
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="client-ice">ICE</Label>
+            <Input
+              id="client-ice"
+              value={form.ice}
+              onChange={(e) => setForm({ ...form, ice: e.target.value })}
+              placeholder="Identifiant Commun de l'Entreprise"
             />
           </div>
           <div className="space-y-2">
@@ -159,7 +174,7 @@ export function CreateClientDialog({
             Annuler
           </Button>
           <Button
-            className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
+            className="bg-primary hover:bg-primary/90"
             onClick={() => void handleSubmit()}
             disabled={submitting}
           >

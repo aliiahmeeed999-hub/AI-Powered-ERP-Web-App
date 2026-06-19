@@ -17,6 +17,7 @@ export function mapClient(row: Client) {
     company: row.company,
     phone: row.phone,
     email: row.email,
+    ice: row.ice,
     city: row.city,
     address: row.address,
     status: row.status,
@@ -29,11 +30,10 @@ export function mapProduct(row: Product) {
   return {
     id: row.id,
     name: row.name,
+    description: row.description,
     category: row.category,
     price: formatAmountMad(row.price),
     priceValue: row.price,
-    stock: row.stock,
-    status: row.status,
   };
 }
 
@@ -61,9 +61,12 @@ export function mapOrder(row: Order) {
     client: row.client,
     date: row.date,
     amount: row.amount,
+    amountHT: row.amountHt,
+    amountTTC: row.amountTtc,
     status: row.status,
     deliveryStatus: row.deliveryStatus,
     service: row.service,
+    lineItems: parseLineItems(row.lineItems),
     aiGenerated: row.aiGenerated,
   };
 }
@@ -79,6 +82,7 @@ export function mapDeliveryNote(row: DeliveryNote) {
     address: row.address,
     status: row.status,
     service: row.service,
+    lineItems: parseLineItems(row.lineItems),
     aiGenerated: row.aiGenerated,
   };
 }
@@ -94,6 +98,9 @@ export function mapInvoice(row: Invoice) {
     status: row.status,
     paid: row.paid,
     total: row.total,
+    amountHT: row.amountHt,
+    amountTTC: row.total,
+    vatRate: row.vatRate,
     service: row.service,
     lineItems: parseLineItems(row.lineItems),
     aiGenerated: row.aiGenerated,

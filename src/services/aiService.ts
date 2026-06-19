@@ -33,8 +33,9 @@ export interface AIStreamProgress {
 }
 
 export interface AIStreamExtraction {
-  client: string;
-  service: string;
+  clientCount: number;
+  clients: string[];
+  jobs: { client: string; service: string; amount: string }[];
   confidence: number;
   provider: string;
   model: string;
@@ -169,6 +170,40 @@ export async function fetchAIHistory(): Promise<AISession[]> {
 
 export async function fetchAIHistoryStats(): Promise<AIHistoryStats> {
   return apiFetch<AIHistoryStats>("/ai/history/stats");
+}
+
+export async function deleteAIHistorySession(id: string): Promise<void> {
+  await apiFetch(`/ai/history/${id}`, { method: "DELETE" });
+}
+
+export async function clearAIHistory(): Promise<{ deleted: number }> {
+  return apiFetch<{ deleted: number }>("/ai/history", { method: "DELETE" });
+}
+
+export async function exportAIHistory(): Promise<void> {
+  const token = getToken();
+  const response = await fetch(`${API_BASE}/ai/history/export`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  if (!response.ok) {
+    let message = "Erreur d'export";
+    try {
+      const body = await response.json();
+      message = body.error ?? body.message ?? message;
+    } catch {
+      message = response.statusText || message;
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `historique-prompts-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function fetchAIStatus(refresh = false): Promise<AIStatus> {

@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, FileText, Eye, Loader2, Sparkles } from "lucide-react";
+import { Search, Plus, FileText, Loader2, Sparkles, ArrowRightLeft, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -20,14 +14,21 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { useDocuments } from "@/hooks/useDocuments";
+import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createQuote,
   fetchDocumentStats,
   fetchQuote,
+  updateQuoteLineItems,
+  convertQuote,
+  deleteQuote,
 } from "@/services/documentService";
 import { CreateDocumentDialog } from "../components/documents/CreateDocumentDialog";
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
+import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
+import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
 import { mapQuoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
+import type { DocumentLineItemInput } from "@/types/lineItems";
 import type { Quote } from "@/types/documents";
 
 function formatMad(value: number): string {
@@ -38,6 +39,7 @@ type QuoteDetail = Quote & {
   amountHT?: number | null;
   amountTTC?: number | null;
   clientPhone?: string | null;
+  clientEmail?: string | null;
   clientIce?: string | null;
   lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
 };
@@ -45,11 +47,12 @@ type QuoteDetail = Quote & {
 export function Quotes() {
   const [searchQuery, setSearchQuery] = useState("");
   const [stats, setStats] = useState<Awaited<ReturnType<typeof fetchDocumentStats>> | null>(null);
-  const [viewOpen, setViewOpen] = useState(false);
-  const [viewLoading, setViewLoading] = useState(false);
-  const [quoteDetail, setQuoteDetail] = useState<QuoteDetail | null>(null);
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewQuote, setPreviewQuote] = useState<QuoteDetail | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: quotes, loading, error, reload } = useDocuments("quotes");
 
   const loadStats = useCallback(async () => {
@@ -76,37 +79,100 @@ export function Quotes() {
     });
   }, [quotes, searchQuery]);
 
-  const firstQuote = filteredQuotes[0] ?? quotes[0];
-
   useEffect(() => {
-    if (!firstQuote) {
+    if (filteredQuotes.length === 0) {
+      setSelectedQuoteId(null);
       setPreviewQuote(null);
       return;
     }
-    fetchQuote(firstQuote.id)
-      .then((detail) => setPreviewQuote(detail as QuoteDetail))
-      .catch(() => setPreviewQuote(firstQuote as QuoteDetail));
-  }, [firstQuote]);
 
-  const handleView = async (id: string) => {
-    setViewOpen(true);
-    setViewLoading(true);
-    setQuoteDetail(null);
+    const stillVisible = filteredQuotes.some((quote) => quote.id === selectedQuoteId);
+    if (!selectedQuoteId || !stillVisible) {
+      setSelectedQuoteId(filteredQuotes[0].id);
+    }
+  }, [filteredQuotes, selectedQuoteId]);
+
+  useEffect(() => {
+    if (!selectedQuoteId) {
+      setPreviewQuote(null);
+      return;
+    }
+
+    const fallback = filteredQuotes.find((quote) => quote.id === selectedQuoteId);
+    setPreviewLoading(true);
+
+    fetchQuote(selectedQuoteId)
+      .then((detail) => setPreviewQuote(detail as QuoteDetail))
+      .catch(() => {
+        if (fallback) setPreviewQuote(fallback as QuoteDetail);
+        else toast.error("Erreur de chargement du devis");
+      })
+      .finally(() => setPreviewLoading(false));
+  }, [selectedQuoteId, filteredQuotes]);
+
+  const handleSelectQuote = (id: string) => {
+    setSelectedQuoteId(id);
+  };
+
+  useDocumentIdFromUrl(handleSelectQuote);
+
+  const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
+    const quote = await createQuote(payload);
+    toast.success(`Devis ${quote.id} créé`);
+    setSelectedQuoteId(quote.id);
+    await reload();
+    await loadStats();
+  };
+
+  const handleLineItemsSaved = (items: DocumentLineItemInput[]) => {
+    if (!previewQuote) return;
+    const amountHT = items.reduce((sum, item) => sum + item.total, 0);
+    const amountTTC = Math.round(amountHT * 1.2);
+    setPreviewQuote({
+      ...previewQuote,
+      lineItems: items,
+      amountHT,
+      amountTTC,
+      amount: `${amountTTC.toLocaleString("fr-FR")} MAD`,
+      service: items.map((item) => item.description).join(", "),
+    });
+    void reload();
+    void loadStats();
+  };
+
+  const refreshPreview = async () => {
+    if (!selectedQuoteId) return;
+    const detail = await fetchQuote(selectedQuoteId);
+    setPreviewQuote(detail as QuoteDetail);
+    await reload();
+    await loadStats();
+  };
+
+  const runAction = async (key: string, fn: () => Promise<void>) => {
+    setActionLoading(key);
     try {
-      const detail = await fetchQuote(id);
-      setQuoteDetail(detail as QuoteDetail);
-      setPreviewQuote(detail as QuoteDetail);
+      await fn();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur de chargement");
-      setViewOpen(false);
+      toast.error(err instanceof Error ? err.message : "Erreur");
     } finally {
-      setViewLoading(false);
+      setActionLoading(null);
     }
   };
 
-  const handleCreate = async (payload: { clientId: string; service: string; amountHT: number }) => {
-    const quote = await createQuote(payload);
-    toast.success(`Devis ${quote.id} créé`);
+  const handleConvertInvoice = () =>
+    runAction("invoice", async () => {
+      if (!selectedQuoteId) return;
+      const invoice = await convertQuote(selectedQuoteId);
+      toast.success(`Facture ${invoice.id} créée`);
+      await refreshPreview();
+    });
+
+  const handleDelete = async () => {
+    if (!selectedQuoteId) return;
+    await deleteQuote(selectedQuoteId);
+    toast.success("Devis supprimé");
+    setSelectedQuoteId(null);
+    setPreviewQuote(null);
     await reload();
     await loadStats();
   };
@@ -114,7 +180,7 @@ export function Quotes() {
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center p-6">
-        <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -122,7 +188,7 @@ export function Quotes() {
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-end">
-        <Button className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90" onClick={() => setCreateOpen(true)}>
+        <Button className="bg-primary hover:bg-primary/90" onClick={() => setCreateOpen(true)}>
           <Plus className="w-5 h-5 mr-2" />
           Nouveau Devis
         </Button>
@@ -136,7 +202,7 @@ export function Quotes() {
       />
 
       {error && (
-        <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
+        <Card className="erp-alert-error">{error}</Card>
       )}
 
       <Card className="p-4">
@@ -159,18 +225,23 @@ export function Quotes() {
               <TableHead>Client</TableHead>
               <TableHead>Date</TableHead>
               <TableHead>Montant TTC</TableHead>
-              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredQuotes.map((quote) => (
-              <TableRow key={quote.id}>
+              <TableRow
+                key={quote.id}
+                className={`cursor-pointer transition-colors ${
+                  selectedQuoteId === quote.id ? "erp-row-selected" : "hover:bg-muted/50"
+                }`}
+                onClick={() => handleSelectQuote(quote.id)}
+              >
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[#6D5DFC]" />
+                    <FileText className="w-4 h-4 text-primary" />
                     <span className="font-medium">{quote.id}</span>
                     {quote.aiGenerated && (
-                      <Badge variant="outline" className="text-[10px] border-[#6366F1] text-[#6366F1]">
+                      <Badge variant="outline" className="text-[10px] border-primary text-primary">
                         <Sparkles className="w-3 h-3 mr-1" />
                         IA
                       </Badge>
@@ -180,22 +251,60 @@ export function Quotes() {
                 <TableCell>{quote.client}</TableCell>
                 <TableCell>{quote.date}</TableCell>
                 <TableCell className="font-medium">{quote.amount}</TableCell>
-                <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => handleView(quote.id)}>
-                    <Eye className="w-4 h-4 mr-1" />
-                    Voir
-                  </Button>
-                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Card>
 
-      <DocumentPreviewPanel
-        title={`Aperçu Devis - ${previewQuote?.id ?? "—"}`}
-        data={previewQuote ? mapQuoteToDocument(previewQuote) : null}
-      />
+      {previewLoading ? (
+        <Card className="flex h-48 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </Card>
+      ) : (
+        <>
+          {previewQuote ? (
+            <Card className="flex flex-wrap items-center gap-2 p-4">
+              <Button
+                size="sm"
+                className="bg-primary hover:bg-primary/90"
+                disabled={!!actionLoading}
+                onClick={() => void handleConvertInvoice()}
+              >
+                {actionLoading === "invoice" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-1" />}
+                → Facture
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={!!actionLoading}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4 mr-1" />
+                Supprimer
+              </Button>
+            </Card>
+          ) : null}
+          <DocumentDeleteDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            documentLabel="le devis"
+            documentId={previewQuote?.id ?? ""}
+            onConfirm={handleDelete}
+          />
+          <DocumentPreviewPanel
+            title={`Aperçu Devis - ${previewQuote?.id ?? "—"}`}
+            data={previewQuote ? mapQuoteToDocument(previewQuote) : null}
+          />
+          <DocumentLineItemsPanel
+            documentType="quote"
+            documentId={selectedQuoteId}
+            lineItems={previewQuote?.lineItems as DocumentLineItemInput[] | undefined}
+            onSaved={handleLineItemsSaved}
+            updateLineItems={updateQuoteLineItems}
+          />
+        </>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card className="p-6">
@@ -204,70 +313,11 @@ export function Quotes() {
         </Card>
         <Card className="p-6">
           <p className="text-sm text-muted-foreground mb-1">Montant Total</p>
-          <p className="text-2xl font-semibold text-[#6D5DFC]">
+          <p className="text-2xl font-semibold text-primary">
             {formatMad(stats?.quotes.totalAmount ?? 0)}
           </p>
         </Card>
       </div>
-
-      <Dialog open={viewOpen} onOpenChange={setViewOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Détail du devis</DialogTitle>
-          </DialogHeader>
-          {viewLoading ? (
-            <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
-            </div>
-          ) : quoteDetail ? (
-            <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-muted-foreground">Numéro</p>
-                  <p className="font-medium">{quoteDetail.id}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Client</p>
-                  <p className="font-medium">{quoteDetail.client}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Date</p>
-                  <p className="font-medium">{quoteDetail.date}</p>
-                </div>
-                {quoteDetail.service && (
-                  <div className="col-span-2">
-                    <p className="text-muted-foreground">Service</p>
-                    <p className="font-medium">{quoteDetail.service}</p>
-                  </div>
-                )}
-                <div>
-                  <p className="text-muted-foreground">Montant HT</p>
-                  <p className="font-medium">
-                    {quoteDetail.amountHT != null ? formatMad(quoteDetail.amountHT) : "—"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Montant TTC</p>
-                  <p className="font-medium text-[#6D5DFC]">{quoteDetail.amount}</p>
-                </div>
-              </div>
-              {quoteDetail.lineItems && quoteDetail.lineItems.length > 0 && (
-                <div>
-                  <p className="text-muted-foreground mb-2">Lignes</p>
-                  <div className="rounded-lg border divide-y">
-                    {quoteDetail.lineItems.map((item, index) => (
-                      <div key={index} className="flex justify-between p-3">
-                        <span>{item.description}</span>
-                        <span className="font-medium">{formatMad(item.total)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

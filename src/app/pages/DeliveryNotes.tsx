@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, Truck, Eye, MapPin, Loader2, Sparkles, History } from "lucide-react";
+import { Search, Plus, Truck, MapPin, Loader2, Sparkles, History, Trash2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -21,14 +29,23 @@ import {
 } from "../components/ui/table";
 import { CreateDocumentDialog } from "../components/documents/CreateDocumentDialog";
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
+import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
+import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
 import { mapDeliveryNoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
+import type { DocumentLineItemInput } from "@/types/lineItems";
 import { useDocuments } from "@/hooks/useDocuments";
+import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createDeliveryNote,
   fetchDeliveryNote,
   fetchDocumentStats,
+  updateDeliveryNoteLineItems,
+  updateDeliveryNote,
+  deleteDeliveryNote,
 } from "@/services/documentService";
-import type { DeliveryNote } from "@/types/documents";
+import type { DeliveryNote, DeliveryNoteStatus } from "@/types/documents";
+
+const DELIVERY_STATUSES: DeliveryNoteStatus[] = ["En préparation", "En transit", "Livré", "Retardé"];
 
 function buildDeliveryHistory(note: DeliveryNote) {
   return [
@@ -41,11 +58,15 @@ export function DeliveryNotes() {
   const [searchQuery, setSearchQuery] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [viewOpen, setViewOpen] = useState(false);
-  const [viewLoading, setViewLoading] = useState(false);
-  const [noteDetail, setNoteDetail] = useState<DeliveryNote | null>(null);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewNote, setPreviewNote] = useState<DeliveryNote | null>(null);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof fetchDocumentStats>> | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [editDriver, setEditDriver] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editStatus, setEditStatus] = useState<DeliveryNoteStatus>("En préparation");
   const { data: deliveryNotes, loading, error, reload } = useDocuments("deliveryNotes");
 
   const loadStats = useCallback(async () => {
@@ -72,37 +93,94 @@ export function DeliveryNotes() {
     );
   }, [deliveryNotes, searchQuery]);
 
-  const firstNote = filteredNotes[0] ?? deliveryNotes[0];
-
   useEffect(() => {
-    if (!firstNote) {
+    if (filteredNotes.length === 0) {
+      setSelectedNoteId(null);
       setPreviewNote(null);
       return;
     }
-    fetchDeliveryNote(firstNote.id)
-      .then((detail) => setPreviewNote(detail))
-      .catch(() => setPreviewNote(firstNote));
-  }, [firstNote]);
 
-  const handleView = async (id: string) => {
-    setViewOpen(true);
-    setViewLoading(true);
-    setNoteDetail(null);
+    const stillVisible = filteredNotes.some((note) => note.id === selectedNoteId);
+    if (!selectedNoteId || !stillVisible) {
+      setSelectedNoteId(filteredNotes[0].id);
+    }
+  }, [filteredNotes, selectedNoteId]);
+
+  useEffect(() => {
+    if (!selectedNoteId) {
+      setPreviewNote(null);
+      return;
+    }
+
+    const fallback = filteredNotes.find((note) => note.id === selectedNoteId);
+    setPreviewLoading(true);
+
+    fetchDeliveryNote(selectedNoteId)
+      .then((detail) => setPreviewNote(detail))
+      .catch(() => {
+        if (fallback) setPreviewNote(fallback);
+        else toast.error("Erreur de chargement du bon de livraison");
+      })
+      .finally(() => setPreviewLoading(false));
+  }, [selectedNoteId, filteredNotes]);
+
+  useEffect(() => {
+    if (!previewNote) return;
+    setEditDriver(previewNote.driver ?? "");
+    setEditAddress(previewNote.address ?? "");
+    setEditStatus(previewNote.status ?? "En préparation");
+  }, [previewNote]);
+
+  const handleSelectNote = (id: string) => {
+    setSelectedNoteId(id);
+  };
+
+  useDocumentIdFromUrl(handleSelectNote);
+
+  const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
+    const note = await createDeliveryNote(payload);
+    toast.success(`Bon ${note.id} créé`);
+    setSelectedNoteId(note.id);
+    await reload();
+    await loadStats();
+  };
+
+  const handleLineItemsSaved = (items: DocumentLineItemInput[]) => {
+    if (!previewNote) return;
+    setPreviewNote({
+      ...previewNote,
+      lineItems: items,
+      service: items.map((item) => item.description).join(", "),
+    });
+    void reload();
+  };
+
+  const handleSaveMetadata = async () => {
+    if (!selectedNoteId) return;
+    setSavingMeta(true);
     try {
-      const detail = await fetchDeliveryNote(id);
-      setNoteDetail(detail);
-      setPreviewNote(detail);
+      const updated = await updateDeliveryNote(selectedNoteId, {
+        driver: editDriver,
+        address: editAddress,
+        status: editStatus,
+      });
+      setPreviewNote(updated);
+      toast.success("Bon de livraison mis à jour");
+      await reload();
+      await loadStats();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur de chargement");
-      setViewOpen(false);
+      toast.error(err instanceof Error ? err.message : "Erreur lors de la mise à jour");
     } finally {
-      setViewLoading(false);
+      setSavingMeta(false);
     }
   };
 
-  const handleCreate = async (payload: { clientId: string; service: string; amountHT: number }) => {
-    const note = await createDeliveryNote(payload);
-    toast.success(`Bon ${note.id} créé`);
+  const handleDelete = async () => {
+    if (!selectedNoteId) return;
+    await deleteDeliveryNote(selectedNoteId);
+    toast.success("Bon de livraison supprimé");
+    setSelectedNoteId(null);
+    setPreviewNote(null);
     await reload();
     await loadStats();
   };
@@ -110,7 +188,7 @@ export function DeliveryNotes() {
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center p-6">
-        <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -120,9 +198,9 @@ export function DeliveryNotes() {
       <div className="flex items-center justify-end gap-3">
         <Button variant="outline" onClick={() => setHistoryOpen(true)}>
           <History className="w-5 h-5 mr-2" />
-          Historique de Livraison
+          Résumé du bon
         </Button>
-        <Button className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90" onClick={() => setCreateOpen(true)}>
+        <Button className="bg-primary hover:bg-primary/90" onClick={() => setCreateOpen(true)}>
           <Plus className="w-5 h-5 mr-2" />
           Nouveau Bon
         </Button>
@@ -138,7 +216,10 @@ export function DeliveryNotes() {
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Historique de Livraison</DialogTitle>
+            <DialogTitle>Résumé du bon de livraison</DialogTitle>
+            <p className="text-sm text-muted-foreground">
+              Informations enregistrées sur ce bon (date, client, prestation).
+            </p>
           </DialogHeader>
           <div className="space-y-6">
             {deliveryNotes.length === 0 ? (
@@ -147,7 +228,7 @@ export function DeliveryNotes() {
               deliveryNotes.map((note) => (
                 <div key={note.id}>
                   <div className="mb-3 flex items-center gap-2">
-                    <Truck className="h-4 w-4 text-[#6D5DFC]" />
+                    <Truck className="h-4 w-4 text-primary" />
                     <p className="text-sm font-semibold">{note.id}</p>
                   </div>
                   <div className="space-y-3 pl-1">
@@ -169,7 +250,7 @@ export function DeliveryNotes() {
       </Dialog>
 
       {error && (
-        <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
+        <Card className="erp-alert-error">{error}</Card>
       )}
 
       <Card className="p-4">
@@ -193,18 +274,23 @@ export function DeliveryNotes() {
               <TableHead>Date</TableHead>
               <TableHead>Chauffeur</TableHead>
               <TableHead>Adresse de Livraison</TableHead>
-              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredNotes.map((note) => (
-              <TableRow key={note.id}>
+              <TableRow
+                key={note.id}
+                className={`cursor-pointer transition-colors ${
+                  selectedNoteId === note.id ? "erp-row-selected" : "hover:bg-muted/50"
+                }`}
+                onClick={() => handleSelectNote(note.id)}
+              >
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-[#6D5DFC]" />
+                    <Truck className="w-4 h-4 text-primary" />
                     <span className="font-medium">{note.id}</span>
                     {note.aiGenerated && (
-                      <Badge variant="outline" className="text-[10px] border-[#6366F1] text-[#6366F1]">
+                      <Badge variant="outline" className="text-[10px] border-primary text-primary">
                         <Sparkles className="w-3 h-3 mr-1" />
                         IA
                       </Badge>
@@ -220,69 +306,105 @@ export function DeliveryNotes() {
                     <span className="text-sm">{note.address}</span>
                   </div>
                 </TableCell>
-                <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => handleView(note.id)}>
-                    <Eye className="w-4 h-4 mr-1" />
-                    Voir
-                  </Button>
-                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Card>
 
-      <DocumentPreviewPanel
-        title={`Aperçu Bon de Livraison - ${previewNote?.id ?? "—"}`}
-        data={previewNote ? mapDeliveryNoteToDocument(previewNote) : null}
-      />
+      {previewLoading ? (
+        <Card className="flex h-48 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </Card>
+      ) : (
+        <>
+          {previewNote ? (
+            <Card className="space-y-4 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="h-4 w-4 mr-1" />
+                  Supprimer
+                </Button>
+              </div>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="bl-driver">Chauffeur</Label>
+                  <Input
+                    id="bl-driver"
+                    value={editDriver}
+                    onChange={(e) => setEditDriver(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="bl-address">Adresse de livraison</Label>
+                  <Input
+                    id="bl-address"
+                    value={editAddress}
+                    onChange={(e) => setEditAddress(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Statut</Label>
+                  <Select value={editStatus} onValueChange={(v) => setEditStatus(v as DeliveryNoteStatus)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DELIVERY_STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {status}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  className="bg-primary hover:bg-primary/90"
+                  disabled={savingMeta}
+                  onClick={() => void handleSaveMetadata()}
+                >
+                  {savingMeta ? (
+                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4 mr-1" />
+                  )}
+                  Enregistrer les modifications
+                </Button>
+              </div>
+            </Card>
+          ) : null}
+          <DocumentDeleteDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            documentLabel="le bon de livraison"
+            documentId={previewNote?.id ?? ""}
+            onConfirm={handleDelete}
+          />
+          <DocumentPreviewPanel
+            title={`Aperçu Bon de Livraison - ${previewNote?.id ?? "—"}`}
+            data={previewNote ? mapDeliveryNoteToDocument(previewNote) : null}
+          />
+          <DocumentLineItemsPanel
+            documentType="delivery_note"
+            documentId={selectedNoteId}
+            lineItems={previewNote?.lineItems as DocumentLineItemInput[] | undefined}
+            onSaved={handleLineItemsSaved}
+            updateLineItems={updateDeliveryNoteLineItems}
+          />
+        </>
+      )}
 
       <Card className="p-6">
         <p className="text-sm text-muted-foreground mb-1">Total Livraisons</p>
         <p className="text-2xl font-semibold">{stats?.deliveries.total ?? deliveryNotes.length}</p>
       </Card>
-
-      <Dialog open={viewOpen} onOpenChange={setViewOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Détail du bon de livraison</DialogTitle>
-          </DialogHeader>
-          {viewLoading ? (
-            <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
-            </div>
-          ) : noteDetail ? (
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div>
-                <p className="text-muted-foreground">Numéro</p>
-                <p className="font-medium">{noteDetail.id}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Client</p>
-                <p className="font-medium">{noteDetail.client}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Date</p>
-                <p className="font-medium">{noteDetail.date}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Chauffeur</p>
-                <p className="font-medium">{noteDetail.driver}</p>
-              </div>
-              <div className="col-span-2">
-                <p className="text-muted-foreground">Adresse</p>
-                <p className="font-medium">{noteDetail.address}</p>
-              </div>
-              {noteDetail.service && (
-                <div className="col-span-2">
-                  <p className="text-muted-foreground">Service</p>
-                  <p className="font-medium">{noteDetail.service}</p>
-                </div>
-              )}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

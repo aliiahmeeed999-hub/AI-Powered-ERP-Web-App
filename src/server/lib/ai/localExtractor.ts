@@ -1,4 +1,5 @@
-import type { BusinessExtraction } from "../openai.js";
+import type { BusinessExtraction, BusinessJob } from "../openai.js";
+import { inferCategoryFromService } from "../products/inferCategory.js";
 
 function inferDocumentsFromPrompt(prompt: string): string[] {
   const lower = prompt.toLowerCase();
@@ -9,6 +10,7 @@ function inferDocumentsFromPrompt(prompt: string): string[] {
   if (lower.includes("facture")) types.add("invoice");
 
   if (
+    lower.includes("chaque client") ||
     lower.includes("tous") ||
     lower.includes("tout") ||
     lower.includes("complet") ||
@@ -17,34 +19,109 @@ function inferDocumentsFromPrompt(prompt: string): string[] {
     return ["quote", "delivery_note", "invoice"];
   }
 
-  return types.size > 0 ? [...types] : ["quote"];
+  return types.size > 0 ? [...types] : ["quote", "delivery_note", "invoice"];
+}
+
+function parseAmountValue(raw: string): number | null {
+  const value = Number(raw.replace(/\s/g, "").replace(",", "."));
+  if (Number.isNaN(value) || value <= 0) return null;
+  return Math.round(value);
 }
 
 function parseAmountHT(prompt: string): number | null {
   const madMatch = prompt.match(/(\d[\d\s.,]*)\s*(?:mad|dh|dirhams?)/i);
   if (madMatch) {
-    const value = Number(madMatch[1].replace(/\s/g, "").replace(",", "."));
-    if (!Number.isNaN(value) && value > 0) return Math.round(value / 1.2);
+    const value = parseAmountValue(madMatch[1]);
+    if (value != null) {
+      if (/ht|hors\s+taxe/i.test(prompt)) return value;
+      return Math.round(value / 1.2);
+    }
   }
 
   const htMatch = prompt.match(/(?:ht|hors\s+taxe[s]?)\s*[:\s]*(\d[\d\s.,]*)/i);
-  if (htMatch) {
-    const value = Number(htMatch[1].replace(/\s/g, "").replace(",", "."));
-    if (!Number.isNaN(value) && value > 0) return Math.round(value);
-  }
+  if (htMatch) return parseAmountValue(htMatch[1]);
 
   const numberMatch = prompt.match(/\b(\d{3,})\b/);
-  if (numberMatch) {
-    const value = Number(numberMatch[1]);
-    if (!Number.isNaN(value) && value > 0) return Math.round(value / 1.2);
-  }
+  if (numberMatch) return parseAmountValue(numberMatch[1]);
 
   return null;
 }
 
+function buildJob(
+  client: string,
+  service: string,
+  amountHT: number | null,
+  address: string | null = null,
+  prompt?: string,
+): BusinessJob {
+  const category = inferCategoryFromService(service);
+  const description = buildProductDescription(service, prompt);
+  return { client, service, amountHT, address, category, description };
+}
+
+function buildProductDescription(service: string, prompt?: string): string {
+  if (!prompt?.trim()) return service;
+
+  const sentences = prompt
+    .split(/[.!?\n]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 12);
+
+  const related = sentences.find((sentence) => {
+    const lower = sentence.toLowerCase();
+    const serviceLower = service.toLowerCase();
+    return (
+      lower.includes(serviceLower) ||
+      /(service|prestation|produit|installation|maintenance|vente|voiture|véhicule)/i.test(lower)
+    );
+  });
+
+  return related ?? service;
+}
+
+function parseBulkJobs(prompt: string): BusinessJob[] {
+  const jobs: BusinessJob[] = [];
+  const lines = prompt.split(/\n/).map((line) => line.trim()).filter(Boolean);
+
+  const bulkPattern =
+    /^[-•*]?\s*(.+?)\s*[—–-]\s*(.+?)\s*[—–-]\s*(\d[\d\s.,]*)\s*(?:mad\s*)?(?:ht)?/i;
+
+  for (const line of lines) {
+    const match = line.match(bulkPattern);
+    if (!match) continue;
+    jobs.push(
+      buildJob(match[1].trim(), match[2].trim(), parseAmountValue(match[3]), null, prompt),
+    );
+  }
+
+  return jobs;
+}
+
+function parseVatRate(prompt: string): number {
+  const patterns = [
+    /tva\s*(?:est|is|:)?\s*(\d+(?:[.,]\d+)?)\s*%/i,
+    /(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?tva/i,
+    /tva\s*(?:est|is|:)?\s*(\d+(?:[.,]\d+)?)\b/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = prompt.match(pattern);
+    if (match?.[1]) {
+      const pct = Number(match[1].replace(",", "."));
+      if (!Number.isNaN(pct) && pct > 0 && pct <= 100) {
+        return pct / 100;
+      }
+    }
+  }
+
+  return 0.2;
+}
+
 function parseClient(prompt: string): string {
   const patterns = [
-    /(?:pour|client|soci[eé]t[eé]|entreprise)\s+([A-ZÀ-Ü][A-Za-zÀ-ü0-9\s&.-]{2,40})/i,
+    /(?:client\s+)?name\s+is\s+([^.\n,;]+)/i,
+    /nom\s+(?:du\s+)?client\s*(?:est|:)?\s*([^.\n,;]+)/i,
+    /(?:pour|client|soci[eé]t[eé]|entreprise)\s+([A-ZÀ-Üa-zà-ü][A-Za-zÀ-ü0-9\s&.-]{2,40})/i,
     /(?:pour|client)\s+([^\n,;.]{3,40})/i,
   ];
 
@@ -60,8 +137,11 @@ function parseClient(prompt: string): string {
 }
 
 function parseService(prompt: string): string {
+  const carMatch = prompt.match(/(?:selling|vente(?:\s+de)?)\s+(?:a\s+|une\s+|un\s+)?(.{3,60}?)(?:\s+at\s+|\s+à\s+|\s+pour\s+|\s+HT|\s+\d|$)/i);
+  if (carMatch?.[1]) return carMatch[1].trim();
+
   const serviceMatch = prompt.match(
-    /(?:service|prestation|installation|maintenance|audit|consultation)\s*[:\s-]*(.{5,80})/i,
+    /(?:service|prestation|installation|maintenance|audit|consultation|réparation|entretien)\s*[:\s-]*(.{5,80})/i,
   );
   if (serviceMatch?.[1]) return serviceMatch[1].trim().replace(/\.$/, "");
 
@@ -78,35 +158,40 @@ function parseAddress(prompt: string): string | null {
   return match?.[1]?.trim() ?? null;
 }
 
-function scoreConfidence(extraction: Omit<BusinessExtraction, "confidence">): number {
-  let score = 55;
-  if (extraction.client !== "Client Général") score += 15;
-  if (extraction.amountHT != null && extraction.amountHT > 0) score += 15;
-  if (extraction.service.length > 15) score += 10;
-  if (extraction.documentsToCreate.length > 0) score += 5;
-  return Math.min(score, 85);
+function scoreConfidence(jobs: BusinessJob[], documentsToCreate: string[]): number {
+  let score = 50;
+  if (jobs.length > 1) score += 10;
+  const withClient = jobs.filter((job) => job.client !== "Client Général").length;
+  const withAmount = jobs.filter((job) => job.amountHT != null && job.amountHT > 0).length;
+  score += Math.round((withClient / jobs.length) * 20);
+  score += Math.round((withAmount / jobs.length) * 15);
+  if (documentsToCreate.length > 0) score += 5;
+  return Math.min(score, 88);
 }
 
 /** Rule-based extraction when OpenAI is unavailable (demo / offline mode). */
 export function extractBusinessDataLocally(prompt: string): BusinessExtraction {
   const trimmed = prompt.trim();
   const documentsToCreate = inferDocumentsFromPrompt(trimmed);
-  const client = parseClient(trimmed);
-  const service = parseService(trimmed);
-  const amountHT = parseAmountHT(trimmed);
-  const address = parseAddress(trimmed);
+  const bulkJobs = parseBulkJobs(trimmed);
 
-  const base = {
-    client,
-    service,
-    amountHT,
-    address,
-    vatRate: 0.2,
-    documentsToCreate,
-  };
+  const jobs =
+    bulkJobs.length > 0
+      ? bulkJobs
+      : [
+          buildJob(
+            parseClient(trimmed),
+            parseService(trimmed),
+            parseAmountHT(trimmed),
+            parseAddress(trimmed),
+            trimmed,
+          ),
+        ];
 
   return {
-    ...base,
-    confidence: scoreConfidence(base),
+    jobs,
+    vatRate: parseVatRate(trimmed),
+    documentsToCreate,
+    confidence: scoreConfidence(jobs, documentsToCreate),
   };
 }

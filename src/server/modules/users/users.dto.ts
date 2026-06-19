@@ -7,4 +7,10 @@ export const createUserSchema = z.object({
   role: z.enum(["admin", "user"]).optional(),
 });
 
+export const updateUserSchema = z.object({
+  name: z.string().min(1, "Nom requis").optional(),
+  role: z.enum(["admin", "user", "viewer"]).optional(),
+}).refine((data) => Object.keys(data).length > 0, { message: "Aucune donnée à mettre à jour" });
+
 export type CreateUserDto = z.infer<typeof createUserSchema>;
+export type UpdateUserDto = z.infer<typeof updateUserSchema>;

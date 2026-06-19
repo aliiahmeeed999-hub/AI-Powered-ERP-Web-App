@@ -1,5 +1,3 @@
-import { createRequire } from "module";
-import { fileURLToPath } from "url";
 import http from "http";
 import "dotenv/config";
 import express from "express";
@@ -8,7 +6,8 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import fs from "fs";
 import path from "path";
-import { env, isPostgresEnabled, isOpenAIConfigured, requireJwtSecrets, validateProductionEnv } from "./config/env.js";
+import { fileURLToPath } from "url";
+import { env, isOpenAIConfigured, isSmtpConfigured, requireJwtSecrets, validateProductionEnv } from "./config/env.js";
 import { probeOpenAI } from "./lib/ai/openaiHealth.js";
 import { connectDatabase, disconnectDatabase } from "./lib/prisma.js";
 import { logger } from "./lib/logger.js";
@@ -25,34 +24,27 @@ import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 import searchRoutes from "./modules/search/search.routes.js";
 import usersRoutes from "./modules/users/users.routes.js";
 import aiRoutes from "./modules/ai/ai.routes.js";
-import { mountLegacyRoutes, type LegacyModule } from "./legacy/mountLegacy.js";
 import { initSocketServer } from "./realtime/socketServer.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distPath = path.join(__dirname, "..", "..", "dist");
 const serveFrontend = env.NODE_ENV === "production" || fs.existsSync(distPath);
 
-const require = createRequire(fileURLToPath(import.meta.url));
-const legacyAuthRoutes = require("../../server/routes/auth.js").default as import("express").Router;
-
 const aiLimiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
-
-const POSTGRES_MODULES: LegacyModule[] = [
-  "clients",
-  "products",
-  "documents",
-  "settings",
-  "notifications",
-  "dashboard",
-  "analytics",
-  "search",
-  "users",
-  "ai",
-];
 
 async function bootstrap() {
   validateProductionEnv();
-  const postgresConnected = isPostgresEnabled ? await connectDatabase() : false;
+
+  if (!env.DATABASE_URL) {
+    logger.error("DATABASE_URL is required. PostgreSQL must be configured.");
+    process.exit(1);
+  }
+
+  const postgresConnected = await connectDatabase();
+  if (!postgresConnected) {
+    logger.error("Failed to connect to PostgreSQL. Check DATABASE_URL and ensure the database is running.");
+    process.exit(1);
+  }
 
   const app = express();
 
@@ -62,59 +54,49 @@ async function bootstrap() {
 
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(cors({ origin: serveFrontend ? false : true }));
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "2mb" }));
 
   const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 500 });
   app.use("/api", apiLimiter);
 
-  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: env.NODE_ENV === "production" ? 30 : 100 });
-  if (postgresConnected) {
-    app.use("/api/auth/login", authLimiter);
-    app.use("/api/auth/register", authLimiter);
-  }
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: env.NODE_ENV === "production" ? 30 : 100,
+  });
+  app.use("/api/auth/login", authLimiter);
+  app.use("/api/auth/register", authLimiter);
 
   app.get("/api/health", async (_req, res) => {
     const openaiProbe = await probeOpenAI();
     res.json({
       ok: true,
-      postgres: postgresConnected,
-      legacySqlite: env.LEGACY_SQLITE_ENABLED,
+      postgres: true,
       openai: openaiProbe.configured,
       openaiAvailable: openaiProbe.available,
       openaiError: openaiProbe.error ?? null,
-      realtime: postgresConnected,
-      version: "2.0.0-phase6",
+      realtime: true,
+      smtp: isSmtpConfigured,
+      version: "3.0.0-production",
     });
   });
 
-  if (postgresConnected) {
-    requireJwtSecrets();
-    app.use("/api/auth", postgresAuthRoutes);
-    app.use("/api/v1/auth", postgresAuthRoutes);
-    app.use("/api/v1/organizations", orgRoutes);
-    app.use("/api/clients", clientRoutes);
-    app.use("/api/products", productRoutes);
-    app.use("/api/documents", documentRoutes);
-    app.use("/api/settings", settingsRoutes);
-    app.use("/api/notifications", notificationRoutes);
-    app.use("/api/dashboard", dashboardRoutes);
-    app.use("/api/analytics", analyticsRoutes);
-    app.use("/api/search", searchRoutes);
-    app.use("/api/users", usersRoutes);
-    app.use("/api/ai", aiLimiter);
-    app.use("/api/ai", aiRoutes);
-    logger.info("PostgreSQL routes mounted (auth, org, business modules, AI, dashboard, analytics)");
-  } else if (isPostgresEnabled) {
-    logger.error("DATABASE_URL set but PostgreSQL connection failed — falling back to legacy auth only");
-    app.use("/api/auth", legacyAuthRoutes);
-  } else {
-    app.use("/api/auth", legacyAuthRoutes);
-    logger.info("Legacy SQLite auth mounted (no DATABASE_URL)");
-  }
+  requireJwtSecrets();
+  app.use("/api/auth", postgresAuthRoutes);
+  app.use("/api/v1/auth", postgresAuthRoutes);
+  app.use("/api/v1/organizations", orgRoutes);
+  app.use("/api/clients", clientRoutes);
+  app.use("/api/products", productRoutes);
+  app.use("/api/documents", documentRoutes);
+  app.use("/api/settings", settingsRoutes);
+  app.use("/api/notifications", notificationRoutes);
+  app.use("/api/dashboard", dashboardRoutes);
+  app.use("/api/analytics", analyticsRoutes);
+  app.use("/api/search", searchRoutes);
+  app.use("/api/users", usersRoutes);
+  app.use("/api/ai", aiLimiter);
+  app.use("/api/ai", aiRoutes);
 
-  await mountLegacyRoutes(app, {
-    skipModules: postgresConnected ? POSTGRES_MODULES : undefined,
-  });
+  app.use("/uploads", express.static(path.join(process.cwd(), "storage", "uploads")));
 
   if (serveFrontend) {
     app.use(express.static(distPath));
@@ -126,28 +108,19 @@ async function bootstrap() {
   app.use(errorHandler);
 
   const httpServer = http.createServer(app);
-  if (postgresConnected) {
-    initSocketServer(httpServer);
-  }
+  initSocketServer(httpServer);
 
   httpServer.listen(env.PORT, () => {
     logger.info(`API server running on http://localhost:${env.PORT}`);
-    logger.info({
-      postgres: postgresConnected,
-      legacySqlite: env.LEGACY_SQLITE_ENABLED,
-      openai: isOpenAIConfigured,
-      realtime: postgresConnected,
-    }, "Runtime configuration");
+    logger.info({ postgres: true, openai: isOpenAIConfigured, realtime: true }, "Runtime configuration");
     if (!isOpenAIConfigured) {
-      logger.warn("OPENAI_API_KEY missing or empty in .env — AI uses local fallback");
+      logger.warn("OPENAI_API_KEY missing — AI uses local fallback");
     }
   });
 
-  const server = httpServer;
-
   const shutdown = async () => {
     logger.info("Shutting down...");
-    server.close();
+    httpServer.close();
     await disconnectDatabase();
     process.exit(0);
   };

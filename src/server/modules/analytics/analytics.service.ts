@@ -66,7 +66,7 @@ export async function getAnalytics(organizationId: string) {
           ? Math.round((docStats.invoices.paidAmount / docStats.invoices.total) * 100)
           : 0,
       activeClients,
-      clientGrowth: activeClients,
+      clientGrowth: customerGrowthRaw.reduce((sum, row) => sum + Number(row.count), 0),
       conversionRate: docStats.quotes.acceptanceRate,
       aiAccuracy: aiStats.averageConfidence,
       processingTime: aiStats.averageProcessingTimeMs

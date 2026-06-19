@@ -1,7 +1,8 @@
 import { prisma } from "../../lib/prisma.js";
-import { NotFoundError } from "../../lib/errors.js";
+import { NotFoundError, ConflictError } from "../../lib/errors.js";
 import { formatAmountMad } from "../../lib/formatters.js";
 import { mapClient } from "../../lib/mappers.js";
+import { buildClientRevenueMap } from "../../lib/clientRevenue.js";
 import type { CreateClientDto, UpdateClientDto } from "./client.dto.js";
 
 function buildSearchFilter(search: string | undefined) {
@@ -23,7 +24,16 @@ export async function listClients(organizationId: string, search?: string) {
     orderBy: { company: "asc" },
   });
 
-  const clients = rows.map(mapClient);
+  const revenueMap = await buildClientRevenueMap(organizationId);
+  const clients = rows.map((row) => {
+    const mapped = mapClient(row);
+    const revenueValue = revenueMap.get(row.id) ?? row.revenue ?? 0;
+    return {
+      ...mapped,
+      revenue: formatAmountMad(revenueValue),
+      revenueValue,
+    };
+  });
   const stats = {
     total: clients.length,
     active: clients.filter((c) => c.status === "Actif").length,
@@ -79,6 +89,21 @@ export async function updateClient(organizationId: string, id: string, data: Upd
 export async function deleteClient(organizationId: string, id: string) {
   const existing = await prisma.client.findFirst({ where: { id, organizationId } });
   if (!existing) throw new NotFoundError("Client introuvable");
+
+  const [quotes, invoices, deliveryNotes, orders] = await Promise.all([
+    prisma.quote.count({ where: { clientId: id, organizationId } }),
+    prisma.invoice.count({ where: { clientId: id, organizationId } }),
+    prisma.deliveryNote.count({ where: { clientId: id, organizationId } }),
+    prisma.order.count({ where: { clientId: id, organizationId } }),
+  ]);
+
+  const linkedDocuments = quotes + invoices + deliveryNotes + orders;
+  if (linkedDocuments > 0) {
+    throw new ConflictError(
+      `Impossible de supprimer ce client : ${linkedDocuments} document(s) commerciaux y sont liés. Supprimez d'abord les devis, factures ou bons de livraison associés.`,
+    );
+  }
+
   await prisma.client.delete({ where: { id } });
   return { ok: true };
 }

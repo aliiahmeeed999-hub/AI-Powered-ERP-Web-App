@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Plus, Package, MoreVertical, Edit, Trash2, Loader2 } from "lucide-react";
+import { Search, Plus, Package, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Card } from "../components/ui/card";
@@ -13,12 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -36,33 +31,37 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
+import { ClientRowActions } from "../components/clients/ClientRowActions";
 import type { Product } from "@/types/products";
 import {
   createProduct,
   deleteProduct,
   fetchProducts,
+  syncCatalogFromFile,
   updateProduct,
 } from "@/services/productService";
 
 const emptyForm = {
   name: "",
+  description: "",
   category: "",
   price: "",
-  stock: "Illimité",
 };
 
 export function Products() {
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
-  const [stats, setStats] = useState({ total: 0, categories: 0, stockValue: "0 MAD" });
+  const [stats, setStats] = useState({ total: 0, categories: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
@@ -77,7 +76,9 @@ export function Products() {
       setProducts(data.products);
       setStats(data.stats);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors du chargement");
+      const message = err instanceof Error ? err.message : "Erreur lors du chargement";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -87,39 +88,76 @@ export function Products() {
     loadProducts(debouncedSearch);
   }, [debouncedSearch, loadProducts]);
 
-  const handleCreate = async () => {
+  const openCreate = () => {
+    setEditTarget(null);
+    setForm(emptyForm);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (product: Product) => {
+    setEditTarget(product);
+    setForm({
+      name: product.name,
+      description: product.description ?? "",
+      category: product.category,
+      price: String(product.priceValue ?? ""),
+    });
+    setDialogOpen(true);
+  };
+
+  const handleSave = async () => {
     const priceValue = parseFloat(form.price);
     if (!form.name.trim() || !form.category.trim() || Number.isNaN(priceValue)) {
-      setError("Nom, catégorie et prix requis");
+      const message = "Nom, catégorie et prix requis";
+      setError(message);
+      toast.error(message);
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await createProduct({
+      const payload = {
         name: form.name.trim(),
+        description: form.description.trim() || undefined,
         category: form.category.trim(),
         priceValue,
-        stock: form.stock.trim() || "Illimité",
-        status: "Actif",
-      });
+      };
+
+      if (editTarget) {
+        await updateProduct(editTarget.id, payload);
+        toast.success(`Produit « ${payload.name} » mis à jour`);
+      } else {
+        await createProduct(payload);
+        toast.success(`Produit « ${payload.name} » créé`);
+      }
+
       setDialogOpen(false);
+      setEditTarget(null);
       setForm(emptyForm);
       await loadProducts(debouncedSearch);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de la création");
+      const message = err instanceof Error ? err.message : "Erreur lors de l'enregistrement";
+      setError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleToggleStatus = async (product: Product) => {
-    const newStatus = product.status === "Actif" ? "Inactif" : "Actif";
+  const handleSyncCatalog = async () => {
+    setSyncing(true);
+    setError(null);
     try {
-      await updateProduct(product.id, { status: newStatus });
-      await loadProducts(debouncedSearch);
+      const data = await syncCatalogFromFile();
+      setProducts(data.products);
+      setStats(data.stats);
+      toast.success(`${data.stats.total} produit(s) chargé(s) depuis le catalogue`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de la modification");
+      const message = err instanceof Error ? err.message : "Erreur de synchronisation";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -129,10 +167,13 @@ export function Products() {
     setError(null);
     try {
       await deleteProduct(deleteTarget.id);
+      toast.success(`Produit « ${deleteTarget.name} » supprimé`);
       setDeleteTarget(null);
       await loadProducts(debouncedSearch);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de la suppression");
+      const message = err instanceof Error ? err.message : "Erreur lors de la suppression";
+      setError(message);
+      toast.error(message);
     } finally {
       setDeleting(false);
     }
@@ -140,27 +181,50 @@ export function Products() {
 
   return (
     <div className="p-6 space-y-5">
-      <div className="flex items-center justify-end gap-3">
-        <Button variant="outline">
-          Importer
-        </Button>
-        <Button
-          className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
-          onClick={() => {
-            setForm(emptyForm);
-            setDialogOpen(true);
-          }}
-        >
-          <Plus className="w-5 h-5 mr-2" />
-          Nouveau Produit
-        </Button>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {loading ? "Chargement..." : `${stats.total} produit(s) · ${stats.categories} catégorie(s)`}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground/80">
+            Catalogue éditable dans <code className="rounded bg-muted px-1">prisma/data/catalog.json</code>
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            onClick={() => void handleSyncCatalog()}
+            disabled={syncing || loading}
+          >
+            {syncing ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4 mr-2" />
+            )}
+            Synchroniser catalogue
+          </Button>
+          <Button className="bg-primary hover:bg-primary/90" onClick={openCreate}>
+            <Plus className="w-5 h-5 mr-2" />
+            Nouveau Produit
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Card className="p-5">
+          <p className="text-sm font-medium text-muted-foreground">Total Produits</p>
+          <p className="mt-1 text-3xl font-semibold text-foreground">{stats.total}</p>
+        </Card>
+        <Card className="p-5">
+          <p className="text-sm font-medium text-muted-foreground">Catégories</p>
+          <p className="mt-1 text-3xl font-semibold text-foreground">{stats.categories}</p>
+        </Card>
       </div>
 
       {error && (
-        <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
+        <Card className="erp-alert-error">{error}</Card>
       )}
 
-      {/* Search */}
       <Card className="p-4">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -173,113 +237,74 @@ export function Products() {
         </div>
       </Card>
 
-      {/* Table */}
-      <Card>
+      <Card className="overflow-hidden">
         {loading ? (
           <div className="flex h-48 items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
         ) : products.length === 0 ? (
-          <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
-            Aucun produit trouvé
+          <div className="flex h-48 flex-col items-center justify-center gap-3 px-6 text-center">
+            <Package className="h-10 w-10 text-muted-foreground/40" />
+            <p className="text-sm text-muted-foreground">Aucun produit trouvé</p>
+            <Button variant="outline" size="sm" onClick={() => void handleSyncCatalog()} disabled={syncing}>
+              Charger depuis catalog.json
+            </Button>
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Produit / Service</TableHead>
-                <TableHead>Catégorie</TableHead>
-                <TableHead>Prix</TableHead>
-                <TableHead>Stock</TableHead>
-                <TableHead>Statut</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {products.map((product) => (
-                <TableRow key={product.id}>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[#6D5DFC]/10 flex items-center justify-center">
-                        <Package className="w-5 h-5 text-[#6D5DFC]" />
-                      </div>
-                      <span className="font-medium">{product.name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>{product.category}</TableCell>
-                  <TableCell className="font-medium">{product.price}</TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="secondary"
-                      className={
-                        product.stock === "Illimité"
-                          ? "bg-[#10B981]/10 text-[#10B981]"
-                          : ""
-                      }
-                    >
-                      {product.stock}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      className={
-                        product.status === "Actif"
-                          ? "bg-[#10B981] text-white"
-                          : "bg-gray-200 text-gray-700"
-                      }
-                    >
-                      {product.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
-                          <MoreVertical className="w-4 h-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => handleToggleStatus(product)}>
-                          <Edit className="w-4 h-4 mr-2" />
-                          {product.status === "Actif" ? "Désactiver" : "Activer"}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="text-destructive"
-                          onClick={() => setDeleteTarget(product)}
-                        >
-                          <Trash2 className="w-4 h-4 mr-2" />
-                          Supprimer
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[720px]">
+              <TableHeader>
+                <TableRow className="hover:bg-muted/40">
+                  <TableHead className="erp-table-head-cell">Produit / Service</TableHead>
+                  <TableHead className="erp-table-head-cell min-w-[280px]">Description</TableHead>
+                  <TableHead className="erp-table-head-cell">Catégorie</TableHead>
+                  <TableHead className="erp-table-head-cell">Prix HT</TableHead>
+                  <TableHead className="erp-table-head-cell text-right">Actions</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {products.map((product) => (
+                  <TableRow key={product.id}>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                          <Package className="h-5 w-5 text-primary" />
+                        </div>
+                        <span className="font-medium">{product.name}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-md px-4 py-3 text-sm leading-relaxed whitespace-normal text-muted-foreground">
+                      {product.description || "—"}
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
+                      <Badge variant="outline">{product.category}</Badge>
+                    </TableCell>
+                    <TableCell className="px-4 py-3 font-semibold">{product.price}</TableCell>
+                    <TableCell className="px-4 py-3 text-right">
+                      <ClientRowActions
+                        label={`Actions pour ${product.name}`}
+                        onEdit={() => openEdit(product)}
+                        onDelete={() => setDeleteTarget(product)}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </Card>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="p-6">
-          <p className="text-sm text-muted-foreground mb-1">Total Produits</p>
-          <p className="text-2xl font-semibold">{stats.total}</p>
-        </Card>
-        <Card className="p-6">
-          <p className="text-sm text-muted-foreground mb-1">Catégories</p>
-          <p className="text-2xl font-semibold">{stats.categories}</p>
-        </Card>
-        <Card className="p-6">
-          <p className="text-sm text-muted-foreground mb-1">Valeur Stock</p>
-          <p className="text-2xl font-semibold text-[#10B981]">{stats.stockValue}</p>
-        </Card>
-      </div>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Nouveau Produit</DialogTitle>
+            <DialogTitle>{editTarget ? "Modifier Produit" : "Nouveau Produit"}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div className="space-y-2">
@@ -288,6 +313,15 @@ export function Products() {
                 id="product-name"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="product-description">Description</Label>
+              <Input
+                id="product-description"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Description du produit ou service"
               />
             </div>
             <div className="space-y-2">
@@ -309,26 +343,23 @@ export function Products() {
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="product-stock">Stock</Label>
-              <Input
-                id="product-stock"
-                placeholder="Illimité ou quantité"
-                value={form.stock}
-                onChange={(e) => setForm({ ...form, stock: e.target.value })}
-              />
-            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={submitting}>
               Annuler
             </Button>
             <Button
-              className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90"
-              onClick={handleCreate}
+              className="bg-primary hover:bg-primary/90"
+              onClick={() => void handleSave()}
               disabled={submitting}
             >
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Créer"}
+              {submitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : editTarget ? (
+                "Enregistrer"
+              ) : (
+                "Créer"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

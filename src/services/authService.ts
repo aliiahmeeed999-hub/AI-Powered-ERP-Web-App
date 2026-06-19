@@ -1,4 +1,4 @@
-import { apiFetch, setToken, clearToken } from "./api";
+import { apiFetch, setToken, setRefreshToken, clearToken, getRefreshToken } from "./api";
 
 export interface User {
   id: string;
@@ -10,7 +10,14 @@ export interface User {
 
 export interface AuthResponse {
   token: string;
+  accessToken?: string;
+  refreshToken?: string;
   user: User;
+}
+
+function persistAuth(res: AuthResponse) {
+  setToken(res.accessToken ?? res.token);
+  if (res.refreshToken) setRefreshToken(res.refreshToken);
 }
 
 export async function login(email: string, password: string): Promise<AuthResponse> {
@@ -18,7 +25,7 @@ export async function login(email: string, password: string): Promise<AuthRespon
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  setToken(res.token);
+  persistAuth(res);
   return res;
 }
 
@@ -27,7 +34,7 @@ export async function register(email: string, password: string, name: string): P
     method: "POST",
     body: JSON.stringify({ email, password, name }),
   });
-  setToken(res.token);
+  persistAuth(res);
   return res;
 }
 
@@ -46,7 +53,16 @@ export async function updateProfile(data: {
   });
 }
 
-export function logout(): void {
+export async function logout(): Promise<void> {
+  const refreshToken = getRefreshToken();
+  try {
+    await apiFetch("/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    });
+  } catch {
+    /* best effort */
+  }
   clearToken();
   window.location.href = "/login";
 }

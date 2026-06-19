@@ -44,6 +44,7 @@ model Organization {
   orders        Order[]
   deliveryNotes DeliveryNote[]
   invoices      Invoice[]
+  businessDocuments BusinessDocument[]
   aiSessions    AISession[]
   notifications Notification[]
   activityLogs  ActivityLog[]
@@ -51,6 +52,7 @@ model Organization {
   uploads       Upload[]
   subscriptions Subscription[]
   counters      DocumentCounter[]
+  emailDeliveries   EmailDeliveryLog[]
 
   @@map("organizations")
 }
@@ -74,6 +76,7 @@ model User {
   activityLogs   ActivityLog[]
   auditLogs      AuditLog[]
   uploads        Upload[]
+  emailDeliveries EmailDeliveryLog[]
   passwordResets PasswordResetToken[]
   emailTokens    EmailVerificationToken[]
 
@@ -214,6 +217,7 @@ model Client {
   company        String
   phone          String?
   email          String?
+  ice            String?
   city           String?
   address        String?
   status         String   @default("Actif")
@@ -225,6 +229,7 @@ model Client {
   orders        Order[]
   deliveryNotes DeliveryNote[]
   invoices      Invoice[]
+  businessDocuments BusinessDocument[]
 
   @@index([organizationId])
   @@index([organizationId, company])
@@ -235,6 +240,7 @@ model Product {
   id             String   @id @default(uuid())
   organizationId String   @map("organization_id")
   name           String
+  description    String?
   category       String
   price          Float
   stock          String   @default("Illimité")
@@ -278,10 +284,12 @@ model Order {
   client         String
   date           String
   amount         String
+  amountHt       Float    @default(0) @map("amount_ht")
   amountTtc      Float    @map("amount_ttc")
   status         String   @default("En attente")
   deliveryStatus String   @default("Non expédié") @map("delivery_status")
   service        String?
+  lineItems      Json?    @map("line_items")
   aiGenerated    Boolean  @default(false) @map("ai_generated")
   createdAt      DateTime @default(now()) @map("created_at")
 
@@ -305,6 +313,7 @@ model DeliveryNote {
   address        String?
   status         String   @default("En préparation")
   service        String?
+  lineItems      Json?    @map("line_items")
   aiGenerated    Boolean  @default(false) @map("ai_generated")
   createdAt      DateTime @default(now()) @map("created_at")
 
@@ -327,6 +336,8 @@ model Invoice {
   status         String   @default("En attente")
   paid           Float    @default(0)
   total          Float
+  amountHt       Float?   @map("amount_ht")
+  vatRate        Float    @default(0.2) @map("vat_rate")
   service        String?
   lineItems      Json?    @map("line_items")
   aiGenerated    Boolean  @default(false) @map("ai_generated")
@@ -337,6 +348,49 @@ model Invoice {
 
   @@index([organizationId])
   @@map("invoices")
+}
+
+model BusinessDocument {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  clientId       String?  @map("client_id")
+  type           String
+  client         String
+  date           String
+  amount         String?
+  amountHt       Float?   @map("amount_ht")
+  amountTtc      Float?   @map("amount_ttc")
+  status         String   @default("Brouillon")
+  service        String?
+  lineItems      Json?    @map("line_items")
+  content        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientRef    Client?      @relation(fields: [clientId], references: [id])
+
+  @@index([organizationId, type])
+  @@map("business_documents")
+}
+
+model EmailDeliveryLog {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  documentType   String   @map("document_type")
+  documentId     String   @map("document_id")
+  recipient      String
+  subject        String
+  status         String
+  error          String?
+  attempts       Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@map("email_delivery_logs")
 }
 
 model DocumentCounter {

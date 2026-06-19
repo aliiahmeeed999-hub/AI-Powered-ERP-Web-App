@@ -18,14 +18,14 @@ import { NotificationsPopover } from "./NotificationsPopover";
 const pageTitles: Record<string, string> = {
   "/": "Dashboard",
   "/ai-magic": "Saisie Magique IA",
+  "/ai-history": "Historique des prompts",
   "/clients": "Clients",
-  "/products": "Products",
-  "/quotes": "Quotes",
-  "/delivery-notes": "Delivery Notes",
-  "/invoices": "Invoices",
-  "/analytics": "Analytics",
+  "/products": "Produits & Services",
+  "/quotes": "Devis",
+  "/delivery-notes": "Bons de Livraison",
+  "/invoices": "Factures",
   "/profile": "Mon profil",
-  "/settings": "Settings",
+  "/settings": "Paramètres",
 };
 
 type SearchResult = {
@@ -97,7 +97,7 @@ export function TopNav() {
           <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="Search"
+            placeholder="Rechercher…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

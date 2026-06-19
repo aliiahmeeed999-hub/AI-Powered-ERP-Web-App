@@ -7,7 +7,7 @@ export interface DocumentLineItem {
   isSection?: boolean;
 }
 
-type StoredLineItem = {
+export type StoredLineItem = {
   code?: string;
   description?: string;
   label?: string;
@@ -17,7 +17,7 @@ type StoredLineItem = {
   isSection?: boolean;
 };
 
-function normalizeStoredItem(item: StoredLineItem): DocumentLineItem {
+export function normalizeStoredItem(item: StoredLineItem): DocumentLineItem {
   return {
     code: item.code,
     label: item.label ?? item.description ?? "",
@@ -28,26 +28,75 @@ function normalizeStoredItem(item: StoredLineItem): DocumentLineItem {
   };
 }
 
+function isGenericServiceLine(stored: StoredLineItem[], service: string): boolean {
+  if (stored.length !== 1) return false;
+  const item = stored[0];
+  if (item.isSection || item.code) return false;
+
+  const label = (item.label ?? item.description ?? "").trim().toLowerCase();
+  const svc = service.trim().toLowerCase();
+  if (!label || !svc) return false;
+
+  return label === svc;
+}
+
+export function shouldUseStoredLineItems(
+  stored: StoredLineItem[] | null | undefined,
+  service: string,
+  type: "quote" | "invoice" | "delivery_note",
+): stored is StoredLineItem[] {
+  if (!stored?.length) return false;
+  if (type === "delivery_note") {
+    if (isGenericServiceLine(stored, service)) return false;
+    return true;
+  }
+  if (isGenericServiceLine(stored, service)) return false;
+  if (stored.length > 1) return true;
+  const item = stored[0];
+  return Boolean(
+    item.isSection ||
+      item.code ||
+      item.label?.trim() ||
+      item.description?.trim(),
+  );
+}
+
+function zeroDeliveryPrices(items: DocumentLineItem[]): DocumentLineItem[] {
+  return items.map((item) => ({
+    ...item,
+    unitPrice: item.isSection ? null : 0,
+    total: item.isSection ? null : 0,
+  }));
+}
+
+function buildDeliveryNoteTemplate(service: string): DocumentLineItem[] {
+  const productLine = service.trim().toUpperCase() || "CARTE COMMANDE CAISSE";
+  return [
+    { label: "FOURNITURE ET POSE", isSection: true },
+    { label: productLine, quantity: 1, unitPrice: 0, total: 0 },
+    { label: "MAIN D'OEUVRE DEPLACEMENT ET MANUTENTION", quantity: 1, unitPrice: 0, total: 0 },
+    { label: "FICHE CONNECTEUR", quantity: 1, unitPrice: 0, total: 0 },
+  ];
+}
+
 export function buildTemplateLineItems(
   service: string,
   amountHT: number,
   type: "quote" | "invoice" | "delivery_note",
   stored?: StoredLineItem[] | null,
 ): DocumentLineItem[] {
-  if (stored?.length) {
+  if (type === "delivery_note") {
+    if (shouldUseStoredLineItems(stored, service, type)) {
+      return zeroDeliveryPrices(stored.map(normalizeStoredItem));
+    }
+    return buildDeliveryNoteTemplate(service);
+  }
+
+  if (shouldUseStoredLineItems(stored, service, type)) {
     return stored.map(normalizeStoredItem);
   }
 
   const upperService = service.toUpperCase();
-
-  if (type === "delivery_note") {
-    return [
-      { label: `FOURNITURE ET POSE\t${upperService}`, quantity: 1, unitPrice: 0, total: 0 },
-      { label: "CAISSE 1\tMAIN D'ŒUVRE", quantity: null, unitPrice: 0, total: 0 },
-      { label: "DEPLACEMENT ET MANUTENTION", quantity: 1, unitPrice: 0, total: 0 },
-      { label: "FICHE CONNECTEUR", quantity: 1, unitPrice: 0, total: 0 },
-    ];
-  }
 
   if (type === "quote") {
     return [
@@ -60,8 +109,8 @@ export function buildTemplateLineItems(
     ];
   }
 
-  const labor = Math.round(amountHT * (300 / 1800));
-  const material = Math.max(amountHT - labor, 0);
+  const labor = Math.round(amountHT * (300 / 1800) * 100) / 100;
+  const material = Math.max(Math.round((amountHT - labor) * 100) / 100, 0);
 
   return [
     { label: `FOURNITURE ET POSE\n${upperService}`, isSection: true },
@@ -70,9 +119,11 @@ export function buildTemplateLineItems(
   ];
 }
 
-export function computeLineTotals(items: DocumentLineItem[]) {
-  const totalHT = items.reduce((sum, item) => sum + (item.total ?? 0), 0);
-  const vat = Math.round(totalHT * 0.2 * 100) / 100;
+export function computeLineTotals(items: DocumentLineItem[], vatRate = 0.2) {
+  const totalHT = Math.round(
+    items.reduce((sum, item) => sum + (item.isSection ? 0 : item.total ?? 0), 0) * 100,
+  ) / 100;
+  const vat = Math.round(totalHT * vatRate * 100) / 100;
   const totalTTC = Math.round((totalHT + vat) * 100) / 100;
-  return { totalHT, vat, totalTTC };
+  return { totalHT, vat, totalTTC, vatRate };
 }

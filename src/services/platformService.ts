@@ -4,10 +4,6 @@ export async function fetchDashboard() {
   return apiFetch("/dashboard");
 }
 
-export async function fetchAnalytics() {
-  return apiFetch("/analytics");
-}
-
 export async function fetchSettings() {
   return apiFetch<Record<string, string>>("/settings");
 }
@@ -56,17 +52,22 @@ export async function inviteUser(data: { email: string; password: string; name: 
   return apiFetch("/users", { method: "POST", body: JSON.stringify(data) });
 }
 
-export async function exportAIHistory() {
+export async function updateUser(id: string, data: { name?: string; role?: string }) {
+  return apiFetch(`/users/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+}
+
+export async function uploadCompanyLogo(file: File) {
   const token = localStorage.getItem("erp_auth_token");
-  const response = await fetch("/api/ai/history/export", {
+  const form = new FormData();
+  form.append("logo", file);
+  const response = await fetch("/api/settings/logo", {
+    method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
   });
-  if (!response.ok) throw new Error("Export échoué");
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "ai-history.json";
-  a.click();
-  URL.revokeObjectURL(url);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error ?? "Échec du téléchargement");
+  }
+  return response.json() as Promise<{ logoUrl: string; settings: Record<string, string> }>;
 }

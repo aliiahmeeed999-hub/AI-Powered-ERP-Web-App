@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
+import { Prisma } from "@prisma/client";
 import { AppError } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 
@@ -11,6 +12,23 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       details: err.flatten().fieldErrors,
     });
     return;
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === "P2003") {
+      res.status(409).json({
+        error: "Suppression impossible : cet élément est lié à d'autres données (documents, etc.).",
+        code: "FOREIGN_KEY_CONSTRAINT",
+      });
+      return;
+    }
+    if (err.code === "P2025") {
+      res.status(404).json({
+        error: "Ressource introuvable",
+        code: "NOT_FOUND",
+      });
+      return;
+    }
   }
 
   if (err instanceof AppError) {

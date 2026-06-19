@@ -274,7 +274,6 @@ function seedIfEmpty() {
     companyIce: "001234567000012",
     aiAutoValidation: "true",
     aiConfidenceThreshold: "85",
-    aiEmailProcessing: "true",
     aiVoiceProcessing: "false",
     notificationsEmail: "true",
     notificationsDocuments: "true",

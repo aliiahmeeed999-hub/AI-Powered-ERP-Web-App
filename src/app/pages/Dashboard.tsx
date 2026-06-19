@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { useTheme } from "next-themes";
 import {
   Users,
   FileText,
@@ -44,6 +45,23 @@ const TYPE_COLORS = {
 
 export function Dashboard() {
   const navigate = useNavigate();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const chartGrid = isDark ? "rgba(255,255,255,0.08)" : "#E2E8F0";
+  const chartTick = isDark ? "#94A3B8" : "#8E8EA0";
+  const tooltipStyle = isDark
+    ? {
+        borderRadius: 12,
+        border: "1px solid rgba(255,255,255,0.1)",
+        backgroundColor: "#121826",
+        color: "#E8EAF2",
+        boxShadow: "0 8px 20px rgba(0,0,0,0.35)",
+      }
+    : {
+        borderRadius: 12,
+        border: "1px solid #F1F2F7",
+        boxShadow: "0 8px 20px rgba(0,0,0,0.08)",
+      };
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<DashboardData | null>(null);
 
@@ -103,7 +121,7 @@ export function Dashboard() {
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center px-8 pb-8 pt-4 bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-[#635BFF]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -206,12 +224,12 @@ export function Dashboard() {
                   className="flex items-center justify-between gap-4 border-b border-border pb-3 last:border-0 last:pb-0"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F5F6FB] text-xs font-semibold text-[#635BFF]">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-primary">
                       {index + 1}
                     </span>
                     <span className="truncate font-medium">{client.name}</span>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold text-[#10B981]">
+                  <span className="shrink-0 text-sm font-semibold erp-text-success">
                     {formatMad(client.revenue)}
                   </span>
                 </div>
@@ -232,12 +250,12 @@ export function Dashboard() {
             {data.invoiceChart.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.invoiceChart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#E2E8F0" vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid stroke={chartGrid} vertical={false} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="id"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: "#8E8EA0", fontSize: 11 }}
+                    tick={{ fill: chartTick, fontSize: 11 }}
                     interval={0}
                     angle={-20}
                     textAnchor="end"
@@ -246,18 +264,14 @@ export function Dashboard() {
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: "#8E8EA0", fontSize: 12 }}
+                    tick={{ fill: chartTick, fontSize: 12 }}
                     width={48}
                     tickFormatter={(v) => `${Math.round(v / 1000)}k`}
                   />
                   <Tooltip
                     formatter={(value: number) => [formatMad(value), "Montant TTC"]}
                     labelFormatter={(label) => String(label)}
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: "1px solid #F1F2F7",
-                      boxShadow: "0 8px 20px rgba(0,0,0,0.08)",
-                    }}
+                    contentStyle={tooltipStyle}
                   />
                   <Bar dataKey="amount" fill="#3B82F6" radius={[8, 8, 0, 0]} />
                 </BarChart>
@@ -275,8 +289,8 @@ export function Dashboard() {
             Saisie Magique IA
           </p>
           <div className="mt-6 space-y-4">
-            <div className="flex items-center gap-3 rounded-xl bg-[#F8FAFF] p-4">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#6366F1]/10 text-[#6366F1]">
+            <div className="erp-surface-muted flex items-center gap-3 p-4">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary">
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
@@ -290,7 +304,7 @@ export function Dashboard() {
             </div>
             <button
               type="button"
-              className="w-full rounded-xl border border-[#6366F1]/30 px-4 py-2 text-sm font-medium text-[#6366F1] hover:bg-[#6366F1]/5"
+              className="w-full rounded-xl border border-primary/30 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10"
               onClick={() => navigate("/ai-magic")}
             >
               Ouvrir Saisie Magique IA
@@ -336,7 +350,7 @@ export function Dashboard() {
                     <td className="py-3 pr-4 text-muted-foreground">{formatDate(item.date)}</td>
                     <td className="py-3 text-right">
                       {item.aiGenerated && (
-                        <Badge variant="outline" className="border-[#6366F1] text-[#6366F1] text-[10px]">
+                        <Badge variant="outline" className="border-primary text-primary text-[10px]">
                           IA
                         </Badge>
                       )}

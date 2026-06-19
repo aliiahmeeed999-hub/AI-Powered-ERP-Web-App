@@ -4,6 +4,7 @@ export interface Client {
   company: string;
   phone?: string;
   email?: string;
+  ice?: string;
   city?: string;
   address?: string;
   status: string;

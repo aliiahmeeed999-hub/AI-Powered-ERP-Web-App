@@ -1,7 +1,7 @@
 import { prisma } from "../../lib/prisma.js";
 import { hashPassword } from "../../lib/auth/password.js";
 import { ConflictError, NotFoundError } from "../../lib/errors.js";
-import type { CreateUserDto } from "./users.dto.js";
+import type { CreateUserDto, UpdateUserDto } from "./users.dto.js";
 
 const ROLE_LABELS: Record<string, { role: string; roleKey: string }> = {
   owner: { role: "Administrateur", roleKey: "admin" },
@@ -85,4 +85,34 @@ export async function createUser(organizationId: string, dto: CreateUserDto) {
   });
 
   return mapMember(user, roleSlug);
+}
+
+export async function updateUser(organizationId: string, userId: string, dto: UpdateUserDto) {
+  const member = await prisma.organizationMember.findUnique({
+    where: { organizationId_userId: { organizationId, userId } },
+    include: { user: true, role: true },
+  });
+  if (!member) throw new NotFoundError("Utilisateur introuvable");
+
+  if (dto.name) {
+    await prisma.user.update({ where: { id: userId }, data: { name: dto.name.trim() } });
+  }
+
+  if (dto.role) {
+    const role = await prisma.role.findUnique({
+      where: { organizationId_slug: { organizationId, slug: dto.role } },
+    });
+    if (!role) throw new NotFoundError("Rôle introuvable");
+    await prisma.organizationMember.update({
+      where: { organizationId_userId: { organizationId, userId } },
+      data: { roleId: role.id },
+    });
+  }
+
+  const updated = await prisma.organizationMember.findUnique({
+    where: { organizationId_userId: { organizationId, userId } },
+    include: { user: true, role: true },
+  });
+  if (!updated) throw new NotFoundError("Utilisateur introuvable");
+  return mapMember(updated.user, updated.role.slug);
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, Receipt, Eye, Loader2, Sparkles } from "lucide-react";
+import { Search, Plus, Receipt, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -14,20 +14,20 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { useDocuments } from "@/hooks/useDocuments";
+import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createInvoice,
   fetchDocumentStats,
   fetchInvoice,
+  updateInvoiceLineItems,
+  deleteInvoice,
 } from "@/services/documentService";
 import { CreateDocumentDialog } from "../components/documents/CreateDocumentDialog";
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
+import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
+import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
 import { mapInvoiceToDocument } from "@/lib/documentTemplates/mapDocumentData";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
+import type { DocumentLineItemInput } from "@/types/lineItems";
 
 function formatMad(value: number): string {
   return `${value.toLocaleString("fr-FR")} MAD`;
@@ -40,8 +40,12 @@ type InvoiceDetail = {
   dueDate: string;
   amount: string;
   total: number;
+  amountHT?: number;
+  amountTTC?: number;
+  vatRate?: number;
   service?: string;
   clientPhone?: string | null;
+  clientEmail?: string | null;
   clientIce?: string | null;
   lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
 };
@@ -49,11 +53,11 @@ type InvoiceDetail = {
 export function Invoices() {
   const [searchQuery, setSearchQuery] = useState("");
   const [stats, setStats] = useState<Awaited<ReturnType<typeof fetchDocumentStats>> | null>(null);
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceDetail | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [viewOpen, setViewOpen] = useState(false);
-  const [viewLoading, setViewLoading] = useState(false);
-  const [viewInvoice, setViewInvoice] = useState<InvoiceDetail | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: invoices, loading, error, reload } = useDocuments("invoices");
 
   const loadStats = useCallback(async () => {
@@ -79,39 +83,77 @@ export function Invoices() {
     );
   }, [invoices, searchQuery]);
 
-  const firstInvoice = filteredInvoices[0] ?? invoices[0];
-
   useEffect(() => {
-    if (!firstInvoice) {
+    if (filteredInvoices.length === 0) {
+      setSelectedInvoiceId(null);
       setPreviewInvoice(null);
       return;
     }
-    fetchInvoice(firstInvoice.id)
+
+    const stillVisible = filteredInvoices.some((invoice) => invoice.id === selectedInvoiceId);
+    if (!selectedInvoiceId || !stillVisible) {
+      setSelectedInvoiceId(filteredInvoices[0].id);
+    }
+  }, [filteredInvoices, selectedInvoiceId]);
+
+  useEffect(() => {
+    if (!selectedInvoiceId) {
+      setPreviewInvoice(null);
+      return;
+    }
+
+    const fallback = filteredInvoices.find((invoice) => invoice.id === selectedInvoiceId);
+    setPreviewLoading(true);
+
+    fetchInvoice(selectedInvoiceId)
       .then((detail) => setPreviewInvoice(detail as InvoiceDetail))
-      .catch(() => setPreviewInvoice(firstInvoice as InvoiceDetail));
-  }, [firstInvoice]);
+      .catch(() => {
+        if (fallback) setPreviewInvoice(fallback as InvoiceDetail);
+        else toast.error("Erreur de chargement de la facture");
+      })
+      .finally(() => setPreviewLoading(false));
+  }, [selectedInvoiceId, filteredInvoices]);
+
+  const handleSelectInvoice = (id: string) => {
+    setSelectedInvoiceId(id);
+  };
+
+  useDocumentIdFromUrl(handleSelectInvoice);
 
   const totalAmount = stats?.invoices.totalAmount ?? 0;
 
-  const handleView = async (id: string) => {
-    setViewOpen(true);
-    setViewLoading(true);
-    setViewInvoice(null);
-    try {
-      const detail = await fetchInvoice(id);
-      setViewInvoice(detail as InvoiceDetail);
-      setPreviewInvoice(detail as InvoiceDetail);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur de chargement");
-      setViewOpen(false);
-    } finally {
-      setViewLoading(false);
-    }
-  };
-
-  const handleCreate = async (payload: { clientId: string; service: string; amountHT: number }) => {
+  const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
     const invoice = await createInvoice(payload);
     toast.success(`Facture ${invoice.id} créée`);
+    setSelectedInvoiceId(invoice.id);
+    await reload();
+    await loadStats();
+  };
+
+  const handleLineItemsSaved = (items: DocumentLineItemInput[]) => {
+    if (!previewInvoice) return;
+    const amountHT = Math.round(items.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+    const vatRate = previewInvoice.vatRate ?? 0.2;
+    const total = Math.round(amountHT * (1 + vatRate) * 100) / 100;
+    setPreviewInvoice({
+      ...previewInvoice,
+      lineItems: items,
+      amountHT,
+      amountTTC: total,
+      total,
+      amount: `${total.toLocaleString("fr-FR")} MAD`,
+      service: items.map((item) => item.description).join(", "),
+    });
+    void reload();
+    void loadStats();
+  };
+
+  const handleDelete = async () => {
+    if (!selectedInvoiceId) return;
+    await deleteInvoice(selectedInvoiceId);
+    toast.success("Facture supprimée");
+    setSelectedInvoiceId(null);
+    setPreviewInvoice(null);
     await reload();
     await loadStats();
   };
@@ -119,7 +161,7 @@ export function Invoices() {
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center p-6">
-        <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -127,7 +169,7 @@ export function Invoices() {
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-end">
-        <Button className="bg-[#6D5DFC] hover:bg-[#6D5DFC]/90" onClick={() => setCreateOpen(true)}>
+        <Button className="bg-primary hover:bg-primary/90" onClick={() => setCreateOpen(true)}>
           <Plus className="w-5 h-5 mr-2" />
           Nouvelle Facture
         </Button>
@@ -141,7 +183,7 @@ export function Invoices() {
       />
 
       {error && (
-        <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
+        <Card className="erp-alert-error">{error}</Card>
       )}
 
       <Card className="p-4">
@@ -163,7 +205,7 @@ export function Invoices() {
         </Card>
         <Card className="p-6">
           <p className="text-sm text-muted-foreground mb-1">CA Facturé</p>
-          <p className="text-2xl font-semibold text-[#6D5DFC]">{formatMad(totalAmount)}</p>
+          <p className="text-2xl font-semibold text-primary">{formatMad(totalAmount)}</p>
         </Card>
       </div>
 
@@ -176,18 +218,23 @@ export function Invoices() {
               <TableHead>Date</TableHead>
               <TableHead>Échéance</TableHead>
               <TableHead>Montant TTC</TableHead>
-              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredInvoices.map((invoice) => (
-              <TableRow key={invoice.id}>
+              <TableRow
+                key={invoice.id}
+                className={`cursor-pointer transition-colors ${
+                  selectedInvoiceId === invoice.id ? "erp-row-selected" : "hover:bg-muted/50"
+                }`}
+                onClick={() => handleSelectInvoice(invoice.id)}
+              >
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    <Receipt className="w-4 h-4 text-[#6D5DFC]" />
+                    <Receipt className="w-4 h-4 text-primary" />
                     <span className="font-medium">{invoice.id}</span>
                     {invoice.aiGenerated && (
-                      <Badge variant="outline" className="text-[10px] border-[#6366F1] text-[#6366F1]">
+                      <Badge variant="outline" className="text-[10px] border-primary text-primary">
                         <Sparkles className="w-3 h-3 mr-1" />
                         IA
                       </Badge>
@@ -198,58 +245,50 @@ export function Invoices() {
                 <TableCell>{invoice.date}</TableCell>
                 <TableCell>{invoice.dueDate}</TableCell>
                 <TableCell className="font-medium">{invoice.amount}</TableCell>
-                <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => handleView(invoice.id)}>
-                    <Eye className="w-4 h-4 mr-1" />
-                    Voir
-                  </Button>
-                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Card>
 
-      <DocumentPreviewPanel
-        title={`Aperçu Facture - ${previewInvoice?.id ?? "—"}`}
-        data={previewInvoice ? mapInvoiceToDocument(previewInvoice) : null}
-      />
-
-      <Dialog open={viewOpen} onOpenChange={setViewOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Détail de la facture</DialogTitle>
-          </DialogHeader>
-          {viewLoading ? (
-            <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-[#6D5DFC]" />
-            </div>
-          ) : viewInvoice ? (
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div>
-                <p className="text-muted-foreground">Numéro</p>
-                <p className="font-medium">{viewInvoice.id}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Client</p>
-                <p className="font-medium">{viewInvoice.client}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Date</p>
-                <p className="font-medium">{viewInvoice.date}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Échéance</p>
-                <p className="font-medium">{viewInvoice.dueDate}</p>
-              </div>
-              <div className="col-span-2">
-                <p className="text-muted-foreground">Total TTC</p>
-                <p className="font-medium text-[#6D5DFC]">{formatMad(viewInvoice.total)}</p>
-              </div>
-            </div>
+      {previewLoading ? (
+        <Card className="flex h-48 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </Card>
+      ) : (
+        <>
+          {previewInvoice ? (
+            <Card className="flex flex-wrap items-center gap-2 p-4">
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4 mr-1" />
+                Supprimer
+              </Button>
+            </Card>
           ) : null}
-        </DialogContent>
-      </Dialog>
+          <DocumentDeleteDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            documentLabel="la facture"
+            documentId={previewInvoice?.id ?? ""}
+            onConfirm={handleDelete}
+          />
+          <DocumentPreviewPanel
+            title={`Aperçu Facture - ${previewInvoice?.id ?? "—"}`}
+            data={previewInvoice ? mapInvoiceToDocument(previewInvoice) : null}
+          />
+          <DocumentLineItemsPanel
+            documentType="invoice"
+            documentId={selectedInvoiceId}
+            lineItems={previewInvoice?.lineItems as DocumentLineItemInput[] | undefined}
+            onSaved={handleLineItemsSaved}
+            updateLineItems={updateInvoiceLineItems}
+          />
+        </>
+      )}
     </div>
   );
 }

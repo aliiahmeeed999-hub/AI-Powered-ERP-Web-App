@@ -20,13 +20,13 @@ export function KPICard({ title, value, trend, icon: Icon, color }: KPICardProps
           <h3 className="text-2xl font-semibold mb-2">{value}</h3>
           <div className="flex items-center gap-1">
             {isPositive ? (
-              <TrendingUp className="w-4 h-4 text-[#10B981]" />
+              <TrendingUp className="w-4 h-4 erp-text-success" />
             ) : (
-              <TrendingDown className="w-4 h-4 text-[#EF4444]" />
+              <TrendingDown className="w-4 h-4 erp-text-danger" />
             )}
             <span
               className={`text-sm font-medium ${
-                isPositive ? "text-[#10B981]" : "text-[#EF4444]"
+                isPositive ? "erp-text-success" : "erp-text-danger"
               }`}
             >
               {isPositive ? "+" : ""}

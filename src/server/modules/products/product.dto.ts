@@ -2,10 +2,9 @@ import { z } from "zod";
 
 export const createProductSchema = z.object({
   name: z.string().min(1, "Nom requis"),
+  description: z.string().optional(),
   category: z.string().min(1, "Catégorie requise"),
   price: z.coerce.number().min(0, "Prix invalide"),
-  stock: z.string().optional(),
-  status: z.string().optional(),
 });
 
 export const updateProductSchema = createProductSchema.partial().refine(

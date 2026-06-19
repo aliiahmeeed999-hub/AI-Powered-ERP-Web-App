@@ -183,3 +183,79 @@
     line-height: 1.5;
   }
 }
+
+@layer utilities {
+  .erp-alert-error {
+    @apply rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700;
+  }
+
+  .dark .erp-alert-error {
+    @apply border-red-500/35 bg-red-950/45 text-red-200;
+  }
+
+  .erp-alert-warning {
+    @apply rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900;
+  }
+
+  .dark .erp-alert-warning {
+    @apply border-amber-500/35 bg-amber-950/45 text-amber-100;
+  }
+
+  .erp-alert-warning code {
+    @apply rounded bg-amber-100 px-1 font-mono text-xs;
+  }
+
+  .dark .erp-alert-warning code {
+    @apply bg-amber-900/60 text-amber-100;
+  }
+
+  .erp-row-selected {
+    @apply bg-primary/10 hover:bg-primary/10;
+  }
+
+  .dark .erp-row-selected {
+    @apply bg-primary/20 hover:bg-primary/20;
+  }
+
+  .erp-surface-muted {
+    @apply rounded-xl border border-border bg-muted/50;
+  }
+
+  .erp-surface-accent {
+    @apply rounded-[20px] border border-border bg-muted/40;
+  }
+
+  .erp-danger-zone {
+    @apply rounded-[28px] border border-red-200 bg-red-50/80 p-8 shadow-sm;
+  }
+
+  .dark .erp-danger-zone {
+    @apply border-red-500/30 bg-red-950/30;
+  }
+
+  .erp-doc-preview-shell {
+    @apply overflow-x-auto rounded-lg border border-border bg-muted/50 p-4;
+  }
+
+  .dark .erp-doc-preview-shell {
+    @apply bg-muted/30;
+  }
+
+  .erp-brand-logo {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .erp-text-success {
+    @apply text-emerald-600 dark:text-emerald-400;
+  }
+
+  .erp-text-danger {
+    @apply text-red-600 dark:text-red-400;
+  }
+
+  .erp-table-head-cell {
+    @apply px-4 py-3 text-xs font-semibold uppercase tracking-wide;
+  }
+}
