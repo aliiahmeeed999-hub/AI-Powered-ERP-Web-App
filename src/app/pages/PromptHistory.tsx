@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   Search,
   Loader2,
@@ -71,6 +71,57 @@ function truncate(text: string, max = 120): string {
   return `${text.slice(0, max).trim()}…`;
 }
 
+function documentRoute(type: "Devis" | "Facture" | "Bon de Livraison", id: string): string | null {
+  if (type === "Devis") return `/quotes?id=${encodeURIComponent(id)}`;
+  if (type === "Facture") return `/invoices?id=${encodeURIComponent(id)}`;
+  if (type === "Bon de Livraison") return `/delivery-notes?id=${encodeURIComponent(id)}`;
+  return null;
+}
+
+function SessionDocumentLinks({ session }: { session: AISession }) {
+  const docs = session.documents;
+  const links: { label: string; href: string; id: string }[] = [];
+  if (docs?.quote?.id) links.push({ label: "Devis", href: documentRoute("Devis", docs.quote.id)!, id: docs.quote.id });
+  if (docs?.invoice?.id) links.push({ label: "Facture", href: documentRoute("Facture", docs.invoice.id)!, id: docs.invoice.id });
+  if (docs?.deliveryNote?.id) {
+    links.push({
+      label: "Bon de Livraison",
+      href: documentRoute("Bon de Livraison", docs.deliveryNote.id)!,
+      id: docs.deliveryNote.id,
+    });
+  }
+
+  if (links.length > 0) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {links.map((link) => (
+          <Link key={link.id} to={link.href}>
+            <Badge variant="secondary" className="gap-1 cursor-pointer hover:bg-secondary/80">
+              <FileText className="h-3 w-3" />
+              {link.label} · {link.id}
+            </Badge>
+          </Link>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {(session.documentsGenerated ?? []).length > 0 ? (
+        session.documentsGenerated.map((doc) => (
+          <Badge key={doc} variant="secondary" className="gap-1">
+            <FileText className="h-3 w-3" />
+            {doc}
+          </Badge>
+        ))
+      ) : (
+        <span className="text-sm text-muted-foreground">Aucun document</span>
+      )}
+    </div>
+  );
+}
+
 export function PromptHistory() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<AISession[]>([]);
@@ -78,6 +129,8 @@ export function PromptHistory() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<AISessionStatus | "all">("all");
+  const [docTypeFilter, setDocTypeFilter] = useState<"all" | "Devis" | "Facture" | "Bon de Livraison">("all");
   const [selected, setSelected] = useState<AISession | null>(null);
   const [copied, setCopied] = useState(false);
   const [sessionToDelete, setSessionToDelete] = useState<AISession | null>(null);
@@ -99,8 +152,18 @@ export function PromptHistory() {
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return sessions;
     return sessions.filter((session) => {
+      if (statusFilter !== "all" && session.status !== statusFilter) return false;
+      if (docTypeFilter !== "all") {
+        const generated = session.documentsGenerated ?? [];
+        const hasType =
+          generated.includes(docTypeFilter) ||
+          (docTypeFilter === "Devis" && Boolean(session.documents?.quote?.id)) ||
+          (docTypeFilter === "Facture" && Boolean(session.documents?.invoice?.id)) ||
+          (docTypeFilter === "Bon de Livraison" && Boolean(session.documents?.deliveryNote?.id));
+        if (!hasType) return false;
+      }
+      if (!q) return true;
       const haystack = [
         session.prompt,
         session.extractedData?.client,
@@ -114,7 +177,7 @@ export function PromptHistory() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [sessions, searchQuery]);
+  }, [sessions, searchQuery, statusFilter, docTypeFilter]);
 
   const handleExport = async () => {
     setExporting(true);
@@ -216,14 +279,39 @@ export function PromptHistory() {
       )}
 
       <Card className="p-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Rechercher un prompt, client, service, statut…"
-            className="bg-input-background pl-9"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Rechercher un prompt, client, service, statut…"
+              className="bg-input-background pl-9"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <select
+            className="h-10 rounded-md border border-input bg-input-background px-3 text-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as AISessionStatus | "all")}
+          >
+            <option value="all">Tous les statuts</option>
+            <option value="Succès">Succès</option>
+            <option value="Partiel">Partiel</option>
+            <option value="Révision requise">Révision requise</option>
+            <option value="Échec">Échec</option>
+          </select>
+          <select
+            className="h-10 rounded-md border border-input bg-input-background px-3 text-sm"
+            value={docTypeFilter}
+            onChange={(e) =>
+              setDocTypeFilter(e.target.value as "all" | "Devis" | "Facture" | "Bon de Livraison")
+            }
+          >
+            <option value="all">Tous les documents</option>
+            <option value="Devis">Devis</option>
+            <option value="Facture">Facture</option>
+            <option value="Bon de Livraison">Bon de livraison</option>
+          </select>
         </div>
       </Card>
 
@@ -419,18 +507,7 @@ export function PromptHistory() {
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Documents générés
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {(selected.documentsGenerated ?? []).length > 0 ? (
-                      selected.documentsGenerated.map((doc) => (
-                        <Badge key={doc} variant="secondary" className="gap-1">
-                          <FileText className="h-3 w-3" />
-                          {doc}
-                        </Badge>
-                      ))
-                    ) : (
-                      <span className="text-sm text-muted-foreground">Aucun document</span>
-                    )}
-                  </div>
+                  <SessionDocumentLinks session={selected} />
                 </div>
               </div>
             </>

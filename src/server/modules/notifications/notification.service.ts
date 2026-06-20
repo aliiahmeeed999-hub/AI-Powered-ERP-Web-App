@@ -2,12 +2,7 @@ import { prisma } from "../../lib/prisma.js";
 import { NotFoundError } from "../../lib/errors.js";
 import { emitNotification } from "../../realtime/socketServer.js";
 import { getSettings } from "../settings/settings.service.js";
-
-const LINK_ROUTES: Record<string, string> = {
-  DEV: "/quotes",
-  BL: "/delivery-notes",
-  FAC: "/invoices",
-};
+import { routeForDocumentId } from "../../lib/documents/documentIds.js";
 
 export type NotificationCategory =
   | "quotes"
@@ -27,12 +22,20 @@ const CATEGORY_SETTING: Record<NotificationCategory, string> = {
 };
 
 function deriveNotificationLink(title: string, message: string | null | undefined): string | null {
-  const match = message?.match(/\b(DEV|BC|BL|FAC)-\d{4}-\d+\b/);
-  if (match) {
-    const docId = match[0];
-    const base = LINK_ROUTES[match[1]] ?? null;
-    return base ? `${base}?id=${encodeURIComponent(docId)}` : null;
+  const text = message ?? "";
+  const modernMatch = text.match(/\b(DEVIS|FA|BL)\s+\d{4}-\d{2}\b/i);
+  if (modernMatch) {
+    const docId = modernMatch[0];
+    const route = routeForDocumentId(docId);
+    return route ? `${route}?id=${encodeURIComponent(docId)}` : null;
   }
+
+  const legacyMatch = text.match(/\b(DEV|BC|BL|FAC)-\d{4}-\d+\b/i);
+  if (legacyMatch) {
+    const route = routeForDocumentId(legacyMatch[0]);
+    return route ? `${route}?id=${encodeURIComponent(legacyMatch[0])}` : null;
+  }
+
   if (title === "Bienvenue") return "/";
   if (title === "Document généré" || title === "Génération IA") return "/ai-magic";
   return null;

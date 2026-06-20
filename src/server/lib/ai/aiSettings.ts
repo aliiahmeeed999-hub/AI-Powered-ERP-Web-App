@@ -9,7 +9,7 @@ export interface AISettings {
   machineLearning: boolean;
 }
 
-export function parseAISettings(raw: Record<string, string | undefined>): AISettings {
+export function parseAISettings(raw: Record<string, string | undefined> = {}): AISettings {
   const parsed = Number.parseInt(raw.aiConfidenceThreshold ?? "85", 10);
   const confidenceThreshold = Number.isFinite(parsed)
     ? Math.min(100, Math.max(70, parsed))

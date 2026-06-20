@@ -1,11 +1,9 @@
-import { createRequire } from "module";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { PDFParse } from "pdf-parse";
 import { AppError } from "./errors.js";
-
-const require = createRequire(import.meta.url);
-const pdfParse = require("pdf-parse") as (buffer: Buffer) => Promise<{ text?: string }>;
+import { logger } from "./logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = path.join(__dirname, "..", "..", "..", "server", "data", "uploads");
@@ -50,13 +48,33 @@ export async function extractTextFromFile(file: UploadedFile | undefined): Promi
     return buffer.toString("utf-8").trim();
   }
 
+  if (ext === ".doc" || ext === ".docx") {
+    throw new AppError(
+      422,
+      "Les fichiers Word (.doc/.docx) ne sont pas encore pris en charge. Enregistrez en PDF ou TXT et réessayez.",
+    );
+  }
+
   if (ext === ".pdf" || PDF_TYPES.has(file.mimetype)) {
-    const data = await pdfParse(buffer);
-    const text = data.text?.trim();
-    if (!text) {
-      throw new AppError(422, "Impossible d'extraire le texte du PDF");
+    let parser: PDFParse | undefined;
+    try {
+      parser = new PDFParse({ data: buffer });
+      const result = await parser.getText();
+      const text = result.text?.trim();
+      if (!text) {
+        throw new AppError(422, "Impossible d'extraire le texte du PDF");
+      }
+      return text;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.warn({ err, fileName: file.originalname }, "PDF text extraction failed");
+      throw new AppError(
+        422,
+        "Impossible d'extraire le texte du PDF. Utilisez un PDF texte ou un fichier TXT/CSV.",
+      );
+    } finally {
+      await parser?.destroy().catch(() => undefined);
     }
-    return text;
   }
 
   const fallback = buffer

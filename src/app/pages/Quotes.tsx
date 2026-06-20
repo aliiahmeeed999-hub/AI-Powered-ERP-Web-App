@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { useDocuments } from "@/hooks/useDocuments";
-import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
+import { useClearDocumentIdFromUrl, useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createQuote,
   fetchDocumentStats,
@@ -27,6 +27,7 @@ import { CreateDocumentDialog } from "../components/documents/CreateDocumentDial
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
 import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
 import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
+import { DocumentDetailsPanel } from "../components/documents/DocumentDetailsPanel";
 import { mapQuoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
 import type { DocumentLineItemInput } from "@/types/lineItems";
 import type { Quote } from "@/types/documents";
@@ -54,6 +55,7 @@ export function Quotes() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: quotes, loading, error, reload } = useDocuments("quotes");
+  const clearDocumentIdFromUrl = useClearDocumentIdFromUrl();
 
   const loadStats = useCallback(async () => {
     try {
@@ -93,28 +95,43 @@ export function Quotes() {
   }, [filteredQuotes, selectedQuoteId]);
 
   useEffect(() => {
-    if (!selectedQuoteId) {
-      setPreviewQuote(null);
+    if (!selectedQuoteId || loading) {
+      if (!selectedQuoteId) setPreviewQuote(null);
       return;
     }
 
-    const fallback = filteredQuotes.find((quote) => quote.id === selectedQuoteId);
+    if (!filteredQuotes.some((quote) => quote.id === selectedQuoteId)) {
+      return;
+    }
+
+    let cancelled = false;
     setPreviewLoading(true);
 
     fetchQuote(selectedQuoteId)
-      .then((detail) => setPreviewQuote(detail as QuoteDetail))
-      .catch(() => {
-        if (fallback) setPreviewQuote(fallback as QuoteDetail);
-        else toast.error("Erreur de chargement du devis");
+      .then((detail) => {
+        if (!cancelled) setPreviewQuote(detail as QuoteDetail);
       })
-      .finally(() => setPreviewLoading(false));
-  }, [selectedQuoteId, filteredQuotes]);
+      .catch((err) => {
+        if (cancelled) return;
+        const fallback = filteredQuotes.find((quote) => quote.id === selectedQuoteId);
+        if (fallback) setPreviewQuote(fallback as QuoteDetail);
+        else toast.error(err instanceof Error ? err.message : "Erreur de chargement du devis");
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedQuoteId, filteredQuotes, loading]);
 
   const handleSelectQuote = (id: string) => {
     setSelectedQuoteId(id);
   };
 
-  useDocumentIdFromUrl(handleSelectQuote);
+  const quoteIds = useMemo(() => quotes.map((quote) => quote.id), [quotes]);
+  useDocumentIdFromUrl(handleSelectQuote, quoteIds, !loading);
 
   const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
     const quote = await createQuote(payload);
@@ -170,10 +187,18 @@ export function Quotes() {
   const handleDelete = async () => {
     if (!selectedQuoteId) return;
     await deleteQuote(selectedQuoteId);
-    toast.success("Devis supprimé");
-    setSelectedQuoteId(null);
+    clearDocumentIdFromUrl();
     setPreviewQuote(null);
-    await reload();
+    const fresh = await reload({ silent: true });
+    const query = searchQuery.trim().toLowerCase();
+    const visible = fresh?.filter(
+      (quote) =>
+        !query ||
+        quote.id.toLowerCase().includes(query) ||
+        quote.client.toLowerCase().includes(query),
+    );
+    setSelectedQuoteId(visible?.[0]?.id ?? null);
+    toast.success("Devis supprimé");
     await loadStats();
   };
 
@@ -295,6 +320,16 @@ export function Quotes() {
           <DocumentPreviewPanel
             title={`Aperçu Devis - ${previewQuote?.id ?? "—"}`}
             data={previewQuote ? mapQuoteToDocument(previewQuote) : null}
+          />
+          <DocumentDetailsPanel
+            documentType="quote"
+            document={previewQuote}
+            onUpdated={(updated) => {
+              setPreviewQuote(updated as QuoteDetail);
+              void reload();
+              void loadStats();
+            }}
+            onIdChanged={(newId) => setSelectedQuoteId(newId)}
           />
           <DocumentLineItemsPanel
             documentType="quote"

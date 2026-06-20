@@ -46,10 +46,12 @@ import { formatJobAmountTTC } from "../../lib/openai.js";
 import { PERMISSIONS } from "../rbac/permissions.js";
 
 import { createDocumentsFromExtraction } from "../documents/document.service.js";
+import { validateDraft } from "../../lib/ai/validation.js";
 
 import { getClient } from "../clients/client.service.js";
 
 import * as aiService from "./ai.service.js";
+import * as conversationService from "./ai.conversation.service.js";
 
 
 
@@ -75,6 +77,24 @@ const generateSchema = z.object({
 
   sourceFileName: z.string().optional(),
 
+});
+
+const chatTurnSchema = z.object({
+  message: z.string().min(1, "Le message est requis"),
+  clientId: z.string().min(1).optional(),
+  selection: z
+    .object({
+      type: z.enum(["client", "product"]),
+      id: z.string().min(1),
+      jobIndex: z.number().int().min(0).optional(),
+    })
+    .optional(),
+  sourceType: z.string().optional(),
+  sourceFileName: z.string().optional(),
+});
+
+const chatConfirmSchema = z.object({
+  stateId: z.string().min(1, "stateId requis"),
 });
 
 function applySelectedClient(
@@ -284,6 +304,16 @@ router.post(
 
     }
 
+    const validation = validateDraft(resolvedExtraction);
+    if (!validation.valid) {
+      throw new AppError(
+        422,
+        `Informations incomplètes ou invalides. Utilisez le chat IA pour compléter puis confirmer.\n${validation.validationErrors.join("\n")}\n${validation.missingQuestions.map((q) => q.question).join("\n")}`,
+        "DRAFT_INCOMPLETE",
+      );
+    }
+    resolvedExtraction = validation.normalizedDraft;
+
     const { documents, documentsGenerated, batches, totalDocuments, clientCount, productsSynced } =
 
       await createDocumentsFromExtraction(
@@ -410,7 +440,16 @@ router.post(
 
       }
 
-
+      const validation = validateDraft(resolvedExtraction);
+      if (!validation.valid) {
+        sendSSE(res, "error", {
+          message: validation.validationErrors.join(" ") || "Informations incomplètes — utilisez le chat IA pour confirmer.",
+          missingQuestions: validation.missingQuestions,
+        });
+        endSSE(res);
+        return;
+      }
+      resolvedExtraction = validation.normalizedDraft;
 
       const vatRate = resolvedExtraction.vatRate ?? 0.2;
 
@@ -631,6 +670,69 @@ router.delete(
   asyncHandler(async (req, res) => {
     const orgId = requireOrganizationId(req.user!.organizationId);
     res.json(await aiService.deleteAISession(orgId, String(req.params.id)));
+  }),
+);
+
+router.get(
+  "/chat",
+  authorize(PERMISSIONS.AI_USE),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const state = await conversationService.getChatConversation(orgId, req.user!.id);
+    res.json({ state });
+  }),
+);
+
+router.post(
+  "/chat",
+  authorize(PERMISSIONS.AI_USE),
+  validateBody(chatTurnSchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const aiSettings = await requireAIEnabled(orgId);
+    const { message, clientId, selection, sourceType, sourceFileName } = req.body;
+
+    const result = await conversationService.processChatTurn({
+      organizationId: orgId,
+      userId: req.user!.id,
+      message,
+      clientId,
+      selection,
+      sourceType,
+      sourceFileName,
+      aiSettings,
+    });
+
+    res.json(result);
+  }),
+);
+
+router.post(
+  "/chat/confirm",
+  authorize(PERMISSIONS.AI_USE),
+  validateBody(chatConfirmSchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const aiSettings = await requireAIEnabled(orgId);
+    const { stateId } = req.body;
+
+    const result = await conversationService.confirmChatConversation(
+      orgId,
+      req.user!.id,
+      stateId,
+      aiSettings,
+    );
+
+    res.json(result);
+  }),
+);
+
+router.post(
+  "/chat/reset",
+  authorize(PERMISSIONS.AI_USE),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    res.json(await conversationService.resetChatConversation(orgId, req.user!.id));
   }),
 );
 

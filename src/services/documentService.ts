@@ -1,39 +1,73 @@
 import type { DeliveryNote, Invoice, Quote } from "@/types/documents";
 import { apiFetch } from "./api";
 
+function documentIdPath(base: string, id: string, suffix = ""): string {
+  return `${base}/${encodeURIComponent(id)}${suffix}`;
+}
+
 export async function fetchQuotes(search?: string): Promise<Quote[]> {
   const q = search ? `?search=${encodeURIComponent(search)}` : "";
   return apiFetch<Quote[]>(`/documents/quotes${q}`);
 }
 
 export async function fetchQuote(id: string): Promise<Quote> {
-  return apiFetch<Quote>(`/documents/quotes/${id}`);
+  return apiFetch<Quote>(documentIdPath("/documents/quotes", id));
 }
 
 export async function convertQuote(id: string, target: "invoice" = "invoice"): Promise<Invoice> {
-  return apiFetch(`/documents/quotes/${id}/convert`, {
+  return apiFetch(documentIdPath("/documents/quotes", id, "/convert"), {
     method: "POST",
     body: JSON.stringify({ target }),
   });
 }
 
 export async function deleteQuote(id: string): Promise<void> {
-  await apiFetch(`/documents/quotes/${id}`, { method: "DELETE" });
+  await apiFetch(documentIdPath("/documents/quotes", id), { method: "DELETE" });
 }
 
 export async function deleteInvoice(id: string): Promise<void> {
-  await apiFetch(`/documents/invoices/${id}`, { method: "DELETE" });
+  await apiFetch(documentIdPath("/documents/invoices", id), { method: "DELETE" });
 }
 
 export async function deleteDeliveryNote(id: string): Promise<void> {
-  await apiFetch(`/documents/delivery-notes/${id}`, { method: "DELETE" });
+  await apiFetch(documentIdPath("/documents/delivery-notes", id), { method: "DELETE" });
+}
+
+export interface UpdateDocumentDetailsInput {
+  newId?: string;
+  date?: string;
+  clientId?: string;
+  client?: string;
+  clientIce?: string;
+  service?: string;
+  status?: string;
+  dueDate?: string;
+  vatRate?: number;
+  amountHT?: number;
+  amountTTC?: number;
+  driver?: string;
+  address?: string;
+}
+
+export async function updateQuote(id: string, data: UpdateDocumentDetailsInput): Promise<Quote> {
+  return apiFetch<Quote>(documentIdPath("/documents/quotes", id), {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateInvoice(id: string, data: UpdateDocumentDetailsInput): Promise<Invoice> {
+  return apiFetch<Invoice>(documentIdPath("/documents/invoices", id), {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
 }
 
 export async function updateDeliveryNote(
   id: string,
-  data: { status?: string; driver?: string; address?: string },
+  data: UpdateDocumentDetailsInput,
 ): Promise<DeliveryNote> {
-  return apiFetch<DeliveryNote>(`/documents/delivery-notes/${id}`, {
+  return apiFetch<DeliveryNote>(documentIdPath("/documents/delivery-notes", id), {
     method: "PATCH",
     body: JSON.stringify(data),
   });
@@ -45,7 +79,7 @@ export async function fetchDeliveryNotes(search?: string): Promise<DeliveryNote[
 }
 
 export async function fetchDeliveryNote(id: string): Promise<DeliveryNote> {
-  return apiFetch<DeliveryNote>(`/documents/delivery-notes/${id}`);
+  return apiFetch<DeliveryNote>(documentIdPath("/documents/delivery-notes", id));
 }
 
 export async function fetchInvoices(search?: string): Promise<Invoice[]> {
@@ -54,11 +88,11 @@ export async function fetchInvoices(search?: string): Promise<Invoice[]> {
 }
 
 export async function fetchInvoice(id: string): Promise<Invoice> {
-  return apiFetch<Invoice>(`/documents/invoices/${id}`);
+  return apiFetch<Invoice>(documentIdPath("/documents/invoices", id));
 }
 
 export async function remindInvoice(id: string): Promise<Invoice> {
-  return apiFetch<Invoice>(`/documents/invoices/${id}/remind`, { method: "POST" });
+  return apiFetch<Invoice>(documentIdPath("/documents/invoices", id, "/remind"), { method: "POST" });
 }
 
 export async function fetchDocumentStats() {
@@ -85,7 +119,7 @@ export async function createQuote(data: CreateDocumentInput): Promise<Quote> {
 }
 
 export async function updateQuoteLineItems(id: string, data: UpdateLineItemsInput) {
-  return apiFetch(`/documents/quotes/${id}/line-items`, { method: "PATCH", body: JSON.stringify(data) });
+  return apiFetch(documentIdPath("/documents/quotes", id, "/line-items"), { method: "PATCH", body: JSON.stringify(data) });
 }
 
 export async function createDeliveryNote(data: CreateDocumentInput): Promise<DeliveryNote> {
@@ -93,7 +127,7 @@ export async function createDeliveryNote(data: CreateDocumentInput): Promise<Del
 }
 
 export async function updateDeliveryNoteLineItems(id: string, data: UpdateLineItemsInput) {
-  return apiFetch(`/documents/delivery-notes/${id}/line-items`, { method: "PATCH", body: JSON.stringify(data) });
+  return apiFetch(documentIdPath("/documents/delivery-notes", id, "/line-items"), { method: "PATCH", body: JSON.stringify(data) });
 }
 
 export async function createInvoice(data: CreateDocumentInput): Promise<Invoice> {
@@ -101,11 +135,11 @@ export async function createInvoice(data: CreateDocumentInput): Promise<Invoice>
 }
 
 export async function updateInvoiceLineItems(id: string, data: UpdateLineItemsInput) {
-  return apiFetch(`/documents/invoices/${id}/line-items`, { method: "PATCH", body: JSON.stringify(data) });
+  return apiFetch(documentIdPath("/documents/invoices", id, "/line-items"), { method: "PATCH", body: JSON.stringify(data) });
 }
 
 export async function updateInvoiceStatus(id: string, status: string): Promise<Invoice> {
-  return apiFetch<Invoice>(`/documents/invoices/${id}`, {
+  return apiFetch<Invoice>(documentIdPath("/documents/invoices", id), {
     method: "PATCH",
     body: JSON.stringify({ status }),
   });

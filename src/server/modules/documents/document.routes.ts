@@ -15,6 +15,8 @@ import {
   updateStatusSchema,
   updateOrderSchema,
   updateDeliveryNoteSchema,
+  updateQuoteSchema,
+  updateInvoiceSchema,
   createBusinessDocumentSchema,
 } from "./document.dto.js";
 
@@ -48,6 +50,12 @@ router.get("/quotes/:id", authorize(PERMISSIONS.DOCUMENTS_READ), asyncHandler(as
 router.patch("/quotes/:id/line-items", authorize(PERMISSIONS.DOCUMENTS_WRITE), validateBody(updateLineItemsSchema), asyncHandler(async (req, res) => {
   const orgId = requireOrganizationId(req.user!.organizationId);
   const quote = await documentService.updateQuoteLineItems(orgId, String(req.params.id), req.body);
+  if (!quote) throw new NotFoundError("Devis introuvable");
+  res.json(quote);
+}));
+
+router.patch("/quotes/:id", authorize(PERMISSIONS.DOCUMENTS_WRITE), validateBody(updateQuoteSchema), asyncHandler(async (req, res) => {
+  const quote = await documentService.updateQuote(requireOrganizationId(req.user!.organizationId), String(req.params.id), req.body);
   if (!quote) throw new NotFoundError("Devis introuvable");
   res.json(quote);
 }));
@@ -160,8 +168,8 @@ router.patch("/invoices/:id/line-items", authorize(PERMISSIONS.DOCUMENTS_WRITE),
   res.json(invoice);
 }));
 
-router.patch("/invoices/:id", authorize(PERMISSIONS.DOCUMENTS_WRITE), validateBody(updateStatusSchema), asyncHandler(async (req, res) => {
-  const invoice = await documentService.updateInvoiceStatus(requireOrganizationId(req.user!.organizationId), String(req.params.id), req.body.status);
+router.patch("/invoices/:id", authorize(PERMISSIONS.DOCUMENTS_WRITE), validateBody(updateInvoiceSchema), asyncHandler(async (req, res) => {
+  const invoice = await documentService.updateInvoice(requireOrganizationId(req.user!.organizationId), String(req.params.id), req.body);
   if (!invoice) throw new NotFoundError("Facture introuvable");
   res.json(invoice);
 }));

@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, Truck, MapPin, Loader2, Sparkles, History, Trash2, Save } from "lucide-react";
+import { Search, Plus, Truck, MapPin, Loader2, Sparkles, History, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -31,21 +23,19 @@ import { CreateDocumentDialog } from "../components/documents/CreateDocumentDial
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
 import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
 import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
+import { DocumentDetailsPanel } from "../components/documents/DocumentDetailsPanel";
 import { mapDeliveryNoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
 import type { DocumentLineItemInput } from "@/types/lineItems";
 import { useDocuments } from "@/hooks/useDocuments";
-import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
+import { useClearDocumentIdFromUrl, useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createDeliveryNote,
   fetchDeliveryNote,
   fetchDocumentStats,
   updateDeliveryNoteLineItems,
-  updateDeliveryNote,
   deleteDeliveryNote,
 } from "@/services/documentService";
-import type { DeliveryNote, DeliveryNoteStatus } from "@/types/documents";
-
-const DELIVERY_STATUSES: DeliveryNoteStatus[] = ["En préparation", "En transit", "Livré", "Retardé"];
+import type { DeliveryNote } from "@/types/documents";
 
 function buildDeliveryHistory(note: DeliveryNote) {
   return [
@@ -63,11 +53,8 @@ export function DeliveryNotes() {
   const [previewNote, setPreviewNote] = useState<DeliveryNote | null>(null);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof fetchDocumentStats>> | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [savingMeta, setSavingMeta] = useState(false);
-  const [editDriver, setEditDriver] = useState("");
-  const [editAddress, setEditAddress] = useState("");
-  const [editStatus, setEditStatus] = useState<DeliveryNoteStatus>("En préparation");
   const { data: deliveryNotes, loading, error, reload } = useDocuments("deliveryNotes");
+  const clearDocumentIdFromUrl = useClearDocumentIdFromUrl();
 
   const loadStats = useCallback(async () => {
     try {
@@ -107,35 +94,46 @@ export function DeliveryNotes() {
   }, [filteredNotes, selectedNoteId]);
 
   useEffect(() => {
-    if (!selectedNoteId) {
-      setPreviewNote(null);
+    if (!selectedNoteId || loading) {
+      if (!selectedNoteId) setPreviewNote(null);
       return;
     }
 
-    const fallback = filteredNotes.find((note) => note.id === selectedNoteId);
+    if (!filteredNotes.some((note) => note.id === selectedNoteId)) {
+      return;
+    }
+
+    let cancelled = false;
     setPreviewLoading(true);
 
     fetchDeliveryNote(selectedNoteId)
-      .then((detail) => setPreviewNote(detail))
-      .catch(() => {
-        if (fallback) setPreviewNote(fallback);
-        else toast.error("Erreur de chargement du bon de livraison");
+      .then((detail) => {
+        if (!cancelled) setPreviewNote(detail);
       })
-      .finally(() => setPreviewLoading(false));
-  }, [selectedNoteId, filteredNotes]);
+      .catch((err) => {
+        if (cancelled) return;
+        const fallback = filteredNotes.find((note) => note.id === selectedNoteId);
+        if (fallback) setPreviewNote(fallback);
+        else {
+          const message = err instanceof Error ? err.message : "Erreur de chargement du bon de livraison";
+          toast.error(message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
 
-  useEffect(() => {
-    if (!previewNote) return;
-    setEditDriver(previewNote.driver ?? "");
-    setEditAddress(previewNote.address ?? "");
-    setEditStatus(previewNote.status ?? "En préparation");
-  }, [previewNote]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedNoteId, filteredNotes, loading]);
 
   const handleSelectNote = (id: string) => {
     setSelectedNoteId(id);
   };
 
-  useDocumentIdFromUrl(handleSelectNote);
+  const noteIds = useMemo(() => deliveryNotes.map((note) => note.id), [deliveryNotes]);
+  useDocumentIdFromUrl(handleSelectNote, noteIds, !loading);
 
   const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
     const note = await createDeliveryNote(payload);
@@ -155,33 +153,22 @@ export function DeliveryNotes() {
     void reload();
   };
 
-  const handleSaveMetadata = async () => {
-    if (!selectedNoteId) return;
-    setSavingMeta(true);
-    try {
-      const updated = await updateDeliveryNote(selectedNoteId, {
-        driver: editDriver,
-        address: editAddress,
-        status: editStatus,
-      });
-      setPreviewNote(updated);
-      toast.success("Bon de livraison mis à jour");
-      await reload();
-      await loadStats();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur lors de la mise à jour");
-    } finally {
-      setSavingMeta(false);
-    }
-  };
-
   const handleDelete = async () => {
     if (!selectedNoteId) return;
     await deleteDeliveryNote(selectedNoteId);
-    toast.success("Bon de livraison supprimé");
-    setSelectedNoteId(null);
+    clearDocumentIdFromUrl();
     setPreviewNote(null);
-    await reload();
+    const fresh = await reload({ silent: true });
+    const query = searchQuery.trim().toLowerCase();
+    const visible = fresh?.filter(
+      (note) =>
+        !query ||
+        note.id.toLowerCase().includes(query) ||
+        note.client.toLowerCase().includes(query) ||
+        note.driver.toLowerCase().includes(query),
+    );
+    setSelectedNoteId(visible?.[0]?.id ?? null);
+    toast.success("Bon de livraison supprimé");
     await loadStats();
   };
 
@@ -319,65 +306,15 @@ export function DeliveryNotes() {
       ) : (
         <>
           {previewNote ? (
-            <Card className="space-y-4 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => setDeleteOpen(true)}
-                >
-                  <Trash2 className="h-4 w-4 mr-1" />
-                  Supprimer
-                </Button>
-              </div>
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="bl-driver">Chauffeur</Label>
-                  <Input
-                    id="bl-driver"
-                    value={editDriver}
-                    onChange={(e) => setEditDriver(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="bl-address">Adresse de livraison</Label>
-                  <Input
-                    id="bl-address"
-                    value={editAddress}
-                    onChange={(e) => setEditAddress(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Statut</Label>
-                  <Select value={editStatus} onValueChange={(v) => setEditStatus(v as DeliveryNoteStatus)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {DELIVERY_STATUSES.map((status) => (
-                        <SelectItem key={status} value={status}>
-                          {status}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  className="bg-primary hover:bg-primary/90"
-                  disabled={savingMeta}
-                  onClick={() => void handleSaveMetadata()}
-                >
-                  {savingMeta ? (
-                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4 mr-1" />
-                  )}
-                  Enregistrer les modifications
-                </Button>
-              </div>
+            <Card className="flex flex-wrap items-center gap-2 p-4">
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4 mr-1" />
+                Supprimer
+              </Button>
             </Card>
           ) : null}
           <DocumentDeleteDialog
@@ -390,6 +327,16 @@ export function DeliveryNotes() {
           <DocumentPreviewPanel
             title={`Aperçu Bon de Livraison - ${previewNote?.id ?? "—"}`}
             data={previewNote ? mapDeliveryNoteToDocument(previewNote) : null}
+          />
+          <DocumentDetailsPanel
+            documentType="delivery_note"
+            document={previewNote}
+            onUpdated={(updated) => {
+              setPreviewNote(updated);
+              void reload();
+              void loadStats();
+            }}
+            onIdChanged={(newId) => setSelectedNoteId(newId)}
           />
           <DocumentLineItemsPanel
             documentType="delivery_note"

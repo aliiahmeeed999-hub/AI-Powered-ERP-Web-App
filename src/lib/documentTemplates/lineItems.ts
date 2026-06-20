@@ -40,6 +40,23 @@ function isGenericServiceLine(stored: StoredLineItem[], service: string): boolea
   return label === svc;
 }
 
+function mentionsLaborOrDeplacement(text: string): boolean {
+  const normalized = text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  return (
+    /main\s*d['']?\s*oeuvre|main\s*d['']?\s*o\.?\s*e\.?/.test(normalized) ||
+    /deplacement|manutention/.test(normalized)
+  );
+}
+
+function buildSimpleLineItems(service: string, amountHT: number): DocumentLineItem[] {
+  const label = service.trim().toUpperCase() || "PRESTATION";
+  return [{ label, quantity: 1, unitPrice: amountHT, total: amountHT }];
+}
+
 export function shouldUseStoredLineItems(
   stored: StoredLineItem[] | null | undefined,
   service: string,
@@ -71,6 +88,11 @@ function zeroDeliveryPrices(items: DocumentLineItem[]): DocumentLineItem[] {
 
 function buildDeliveryNoteTemplate(service: string): DocumentLineItem[] {
   const productLine = service.trim().toUpperCase() || "CARTE COMMANDE CAISSE";
+
+  if (!mentionsLaborOrDeplacement(service)) {
+    return [{ label: productLine, quantity: 1, unitPrice: 0, total: 0 }];
+  }
+
   return [
     { label: "FOURNITURE ET POSE", isSection: true },
     { label: productLine, quantity: 1, unitPrice: 0, total: 0 },
@@ -97,8 +119,13 @@ export function buildTemplateLineItems(
   }
 
   const upperService = service.toUpperCase();
+  const includeLabor = mentionsLaborOrDeplacement(service);
 
   if (type === "quote") {
+    if (!includeLabor) {
+      return buildSimpleLineItems(service, amountHT);
+    }
+
     return [
       {
         label: `FOURNITURE ET POSE\t${upperService}\nMAIN D'ŒUVRE\nDEPLACEMENT ET MANUTENTION`,
@@ -107,6 +134,10 @@ export function buildTemplateLineItems(
         total: amountHT,
       },
     ];
+  }
+
+  if (!includeLabor) {
+    return buildSimpleLineItems(service, amountHT);
   }
 
   const labor = Math.round(amountHT * (300 / 1800) * 100) / 100;

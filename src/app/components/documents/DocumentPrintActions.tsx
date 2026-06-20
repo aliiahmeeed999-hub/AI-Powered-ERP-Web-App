@@ -1,20 +1,23 @@
 import { useState } from "react";
-import { Download, Loader2, Printer } from "lucide-react";
+import { Download, FileSpreadsheet, Loader2, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 
 interface DocumentPrintActionsProps {
-  onDownload?: () => Promise<void>;
+  onDownloadPdf?: () => Promise<void>;
+  onDownloadExcel?: () => void | Promise<void>;
   onPrint?: () => void;
   downloadDisabled?: boolean;
 }
 
 export function DocumentPrintActions({
-  onDownload,
+  onDownloadPdf,
+  onDownloadExcel,
   onPrint,
   downloadDisabled = false,
 }: DocumentPrintActionsProps) {
-  const [downloading, setDownloading] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
 
   const handlePrint = () => {
     if (onPrint) {
@@ -24,33 +27,59 @@ export function DocumentPrintActions({
     window.print();
   };
 
-  const handleDownload = async () => {
-    if (!onDownload || downloading) return;
+  const handleDownloadPdf = async () => {
+    if (!onDownloadPdf || downloadingPdf) return;
 
-    setDownloading(true);
+    setDownloadingPdf(true);
     try {
-      await onDownload();
+      await onDownloadPdf();
       toast.success("PDF téléchargé");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Impossible de générer le PDF");
     } finally {
-      setDownloading(false);
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadExcel = async () => {
+    if (!onDownloadExcel || downloadingExcel) return;
+
+    setDownloadingExcel(true);
+    try {
+      await onDownloadExcel();
+      toast.success("Excel téléchargé");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Impossible de générer le fichier Excel");
+    } finally {
+      setDownloadingExcel(false);
     }
   };
 
   return (
-    <div className="print-hidden flex justify-center gap-3 pt-4">
+    <div className="print-hidden flex flex-wrap justify-center gap-3 pt-4">
       <Button
         variant="outline"
-        disabled={downloadDisabled || downloading || !onDownload}
-        onClick={() => void handleDownload()}
+        disabled={downloadDisabled || downloadingPdf || !onDownloadPdf}
+        onClick={() => void handleDownloadPdf()}
       >
-        {downloading ? (
+        {downloadingPdf ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         ) : (
           <Download className="mr-2 h-4 w-4" />
         )}
-        {downloading ? "Génération..." : "Télécharger PDF"}
+        {downloadingPdf ? "Génération..." : "Télécharger PDF"}
+      </Button>
+      <Button
+        variant="outline"
+        disabled={downloadDisabled || downloadingExcel || !onDownloadExcel}
+        onClick={() => void handleDownloadExcel()}
+      >
+        {downloadingExcel ? (
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        ) : (
+          <FileSpreadsheet className="mr-2 h-4 w-4" />
+        )}
+        {downloadingExcel ? "Export..." : "Télécharger Excel"}
       </Button>
       <Button className="bg-[#4A86E8] hover:bg-[#4A86E8]/90" onClick={handlePrint}>
         <Printer className="mr-2 h-4 w-4" />

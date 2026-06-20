@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 import { formatContactPhone, getDocumentReference } from "./formatters.ts";
 
 describe("document formatters", () => {
-  it("uses BL as delivery note title", () => {
-    assert.equal(getDocumentReference("delivery_note", "BL-2025-0001"), "BL");
-    assert.equal(getDocumentReference("delivery_note", "BL 0001-25"), "BL");
+  it("formats delivery note references", () => {
+    assert.equal(getDocumentReference("delivery_note", "BL-2025-0001"), "BL 0001-25");
+    assert.equal(getDocumentReference("delivery_note", "BL 0001-25"), "BL 0001-25");
   });
 
   it("keeps quote and invoice references unchanged", () => {

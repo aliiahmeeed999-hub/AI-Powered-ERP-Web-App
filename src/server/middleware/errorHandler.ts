@@ -31,6 +31,17 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     }
   }
 
+  const errMessage = err instanceof Error ? err.message : String(err);
+  if (errMessage.includes("does not exist in the current database")) {
+    logger.error({ err }, "Database schema out of date");
+    res.status(503).json({
+      error:
+        "La base de données n'est pas à jour. Exécutez « npm run db:migrate:deploy » puis redémarrez le serveur.",
+      code: "SCHEMA_OUT_OF_DATE",
+    });
+    return;
+  }
+
   if (err instanceof AppError) {
     res.status(err.statusCode).json({
       error: err.message,

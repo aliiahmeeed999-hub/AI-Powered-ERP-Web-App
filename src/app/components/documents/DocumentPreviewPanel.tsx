@@ -6,6 +6,7 @@ import {
   buildDocumentFilename,
   downloadDocumentPdf,
 } from "@/lib/documentTemplates/downloadDocumentPdf";
+import { downloadDocumentExcel } from "@/lib/documentTemplates/downloadDocumentExcel";
 import { companyFromSettings, EMPTY_COMPANY, type CompanyProfile } from "@/lib/documentTemplates/constants";
 import { fetchSettings } from "@/services/platformService";
 
@@ -25,7 +26,7 @@ export function DocumentPreviewPanel({ title, data, hideTitle = false }: Documen
       .catch(() => setCompany(companyFromSettings({})));
   }, []);
 
-  const handleDownload = async () => {
+  const handleDownloadPdf = async () => {
     if (!data || !sheetRef.current) {
       throw new Error("Document introuvable");
     }
@@ -36,6 +37,13 @@ export function DocumentPreviewPanel({ title, data, hideTitle = false }: Documen
     }
 
     await downloadDocumentPdf(sheet, buildDocumentFilename(data));
+  };
+
+  const handleDownloadExcel = async () => {
+    if (!data) {
+      throw new Error("Document introuvable");
+    }
+    await downloadDocumentExcel(data, company);
   };
 
   if (!data) return null;
@@ -51,7 +59,10 @@ export function DocumentPreviewPanel({ title, data, hideTitle = false }: Documen
       >
         <InfoJobDocumentSheet data={data} company={company} />
       </div>
-      <DocumentPrintActions onDownload={handleDownload} />
+      <DocumentPrintActions
+        onDownloadPdf={handleDownloadPdf}
+        onDownloadExcel={handleDownloadExcel}
+      />
     </Card>
   );
 }

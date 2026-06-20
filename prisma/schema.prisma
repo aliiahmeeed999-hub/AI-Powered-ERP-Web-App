@@ -46,6 +46,7 @@ model Organization {
   invoices      Invoice[]
   businessDocuments BusinessDocument[]
   aiSessions    AISession[]
+  aiConversations AIConversation[]
   notifications Notification[]
   activityLogs  ActivityLog[]
   auditLogs     AuditLog[]
@@ -72,6 +73,7 @@ model User {
   teamMembers    TeamMember[]
   refreshTokens  RefreshToken[]
   aiSessions     AISession[]
+  aiConversations AIConversation[]
   notifications  Notification[]
   activityLogs   ActivityLog[]
   auditLogs      AuditLog[]
@@ -424,6 +426,37 @@ model AISession {
 
   @@index([organizationId, createdAt])
   @@map("ai_sessions")
+}
+
+model AIConversation {
+  id                   String   @id @default(uuid())
+  organizationId       String   @map("organization_id")
+  userId               String   @map("user_id")
+  messages             Json     @default("[]")
+  draftExtraction      Json?    @map("draft_extraction")
+  missingFields        Json?    @map("missing_fields")
+  validationErrors     Json?    @map("validation_errors")
+  selectedClientId     String?  @map("selected_client_id")
+  selectedClientIds    Json?    @map("selected_client_ids")
+  selectedProductIds   Json?    @map("selected_product_ids")
+  clientMatches        Json?    @map("client_matches")
+  productMatches       Json?    @map("product_matches")
+  pendingDisambiguation Json?   @map("pending_disambiguation")
+  workflowState        String   @default("idle") @map("workflow_state")
+  currentIntent        String?  @map("current_intent")
+  step                 String   @default("active")
+  status               String   @default("active")
+  sourceType           String?  @map("source_type")
+  sourceFileName       String?  @map("source_file_name")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, updatedAt])
+  @@map("ai_conversations")
 }
 
 model Setting {

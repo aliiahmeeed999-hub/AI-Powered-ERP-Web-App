@@ -6,16 +6,19 @@ export type InvoiceStatus = "Payée" | "En attente" | "En retard" | "Partielleme
 
 export interface Quote {
   id: string;
+  clientId?: string;
   client: string;
   date: string;
   amount: string;
-  status: QuoteStatus;
+  status: QuoteStatus | string;
   service?: string;
   amountHT?: number;
   amountTTC?: number;
   lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
   clientPhone?: string | null;
   clientEmail?: string | null;
+  clientIce?: string | null;
+  contactName?: string | null;
   aiGenerated?: boolean;
 }
 
@@ -35,11 +38,12 @@ export interface Order {
 
 export interface DeliveryNote {
   id: string;
+  clientId?: string;
   client: string;
   date: string;
   driver: string;
   address: string;
-  status: DeliveryNoteStatus;
+  status: DeliveryNoteStatus | string;
   service?: string;
   lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
   clientIce?: string | null;
@@ -51,11 +55,12 @@ export interface DeliveryNote {
 
 export interface Invoice {
   id: string;
+  clientId?: string;
   client: string;
   date: string;
   dueDate: string;
   amount: string;
-  status: InvoiceStatus;
+  status: InvoiceStatus | string;
   paid: number;
   total: number;
   amountHT?: number;
@@ -65,6 +70,8 @@ export interface Invoice {
   lineItems?: Array<{ description: string; quantity: number; unitPrice: number; total: number }>;
   clientPhone?: string | null;
   clientEmail?: string | null;
+  clientIce?: string | null;
+  contactName?: string | null;
   aiGenerated?: boolean;
 }
 

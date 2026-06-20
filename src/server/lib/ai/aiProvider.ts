@@ -3,8 +3,10 @@ import { AppError } from "../errors.js";
 import { logger } from "../logger.js";
 import {
   extractBusinessData as openaiExtract,
+  extractBusinessDataFromMessages,
   transcribeAudio as openaiTranscribe,
   type BusinessExtraction,
+  type ChatCompletionMessage,
 } from "../openai.js";
 import { extractBusinessDataLocally } from "./localExtractor.js";
 import { getOpenAIErrorMessage, probeOpenAI } from "./openaiHealth.js";
@@ -18,6 +20,12 @@ export interface ExtractionResult {
   fallbackReason?: string;
 }
 
+export interface ChatExtractionOptions {
+  allowLocalFallback?: boolean;
+  existingDraft?: BusinessExtraction | null;
+  unfilledFields?: string[];
+}
+
 export function getAIProviderMode(): AIProviderMode {
   return env.OPENAI_API_KEY ? "openai" : "local";
 }
@@ -26,16 +34,47 @@ export function isOpenAIConfigured(): boolean {
   return Boolean(env.OPENAI_API_KEY);
 }
 
-export async function extractBusinessData(prompt: string): Promise<ExtractionResult> {
+export async function extractBusinessData(
+  prompt: string,
+  options?: ChatExtractionOptions,
+): Promise<ExtractionResult> {
+  return extractBusinessDataFromChat(
+    [{ role: "user", content: prompt }],
+    options,
+  );
+}
+
+export async function extractBusinessDataFromChat(
+  messages: ChatCompletionMessage[],
+  options?: ChatExtractionOptions,
+): Promise<ExtractionResult> {
+  const allowLocalFallback = options?.allowLocalFallback ?? false;
+
   if (env.OPENAI_API_KEY) {
     try {
-      const { extraction, model } = await openaiExtract(prompt);
+      const { extraction, model } = await extractBusinessDataFromMessages(messages, {
+        existingDraft: options?.existingDraft,
+        unfilledFields: options?.unfilledFields,
+      });
       return { extraction, model, provider: "openai" };
     } catch (err) {
       const fallbackReason = getOpenAIErrorMessage(err);
-      logger.warn({ err, fallbackReason }, "OpenAI extraction failed — falling back to local rules");
+      logger.warn({ err, fallbackReason }, "OpenAI extraction failed");
+
+      if (!allowLocalFallback) {
+        throw new AppError(
+          503,
+          "L'extraction IA est temporairement indisponible. Réessayez dans un instant ou reformulez votre demande.",
+          "AI_EXTRACTION_UNAVAILABLE",
+        );
+      }
+
+      const flatPrompt = messages.map((m) => m.content).join("\n");
       return {
-        extraction: extractBusinessDataLocally(prompt),
+        extraction: {
+          ...extractBusinessDataLocally(flatPrompt),
+          extractionSource: "local-fallback",
+        },
         model: "local-rules-v1",
         provider: "local",
         fallbackReason,
@@ -43,8 +82,20 @@ export async function extractBusinessData(prompt: string): Promise<ExtractionRes
     }
   }
 
+  if (!allowLocalFallback) {
+    throw new AppError(
+      503,
+      "OPENAI_API_KEY non configurée. L'assistant conversationnel nécessite OpenAI.",
+      "AI_NOT_CONFIGURED",
+    );
+  }
+
+  const flatPrompt = messages.map((m) => m.content).join("\n");
   return {
-    extraction: extractBusinessDataLocally(prompt),
+    extraction: {
+      ...extractBusinessDataLocally(flatPrompt),
+      extractionSource: "local-fallback",
+    },
     model: "local-rules-v1",
     provider: "local",
     fallbackReason: "OPENAI_API_KEY non configurée dans le fichier .env.",
@@ -91,3 +142,6 @@ export async function getAIStatus(forceProbe = false) {
     },
   };
 }
+
+// Re-export for legacy generate routes
+export { openaiExtract };

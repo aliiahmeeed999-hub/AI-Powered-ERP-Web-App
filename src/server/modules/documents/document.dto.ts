@@ -40,11 +40,48 @@ export const updateOrderSchema = z.object({
   deliveryStatus: z.string().optional(),
 });
 
-export const updateDeliveryNoteSchema = z.object({
-  status: z.string().optional(),
-  driver: z.string().optional(),
-  address: z.string().optional(),
-}).refine((data) => Object.keys(data).length > 0, { message: "Aucune donnée à mettre à jour" });
+const documentNumberSchema = z.string().trim().min(1, "Numéro requis").max(40);
+
+const updateDocumentBaseSchema = z.object({
+  newId: documentNumberSchema.optional(),
+  date: z.string().trim().min(1, "Date requise").optional(),
+  clientId: z.string().uuid("Client invalide").optional(),
+  client: z.string().trim().min(1, "Client requis").optional(),
+  clientIce: z.string().trim().optional(),
+  service: z.string().trim().optional(),
+});
+
+export const updateQuoteSchema = updateDocumentBaseSchema
+  .extend({
+    status: z.string().trim().min(1).optional(),
+    amountHT: z.coerce.number().min(0).optional(),
+    amountTTC: z.coerce.number().min(0).optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Aucune donnée à mettre à jour",
+  });
+
+export const updateInvoiceSchema = updateDocumentBaseSchema
+  .extend({
+    status: z.string().trim().min(1).optional(),
+    dueDate: z.string().trim().min(1).optional(),
+    vatRate: z.coerce.number().min(0).max(1).optional(),
+    amountHT: z.coerce.number().min(0).optional(),
+    amountTTC: z.coerce.number().min(0).optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Aucune donnée à mettre à jour",
+  });
+
+export const updateDeliveryNoteSchema = updateDocumentBaseSchema
+  .extend({
+    status: z.string().trim().min(1).optional(),
+    driver: z.string().trim().optional(),
+    address: z.string().trim().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Aucune donnée à mettre à jour",
+  });
 
 export const createBusinessDocumentSchema = z.object({
   clientId: z.string().uuid().optional(),
@@ -58,4 +95,6 @@ export type LineItemDto = z.infer<typeof lineItemSchema>;
 export type CreateDocumentDto = z.infer<typeof createDocumentSchema>;
 export type UpdateLineItemsDto = z.infer<typeof updateLineItemsSchema>;
 export type CreateBusinessDocumentDto = z.infer<typeof createBusinessDocumentSchema>;
+export type UpdateQuoteDto = z.infer<typeof updateQuoteSchema>;
+export type UpdateInvoiceDto = z.infer<typeof updateInvoiceSchema>;
 export type UpdateDeliveryNoteDto = z.infer<typeof updateDeliveryNoteSchema>;

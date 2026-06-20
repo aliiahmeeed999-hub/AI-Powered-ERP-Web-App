@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { useDocuments } from "@/hooks/useDocuments";
-import { useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
+import { useClearDocumentIdFromUrl, useDocumentIdFromUrl } from "@/hooks/useDocumentIdFromUrl";
 import {
   createInvoice,
   fetchDocumentStats,
@@ -26,6 +26,7 @@ import { CreateDocumentDialog } from "../components/documents/CreateDocumentDial
 import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPanel";
 import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
 import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
+import { DocumentDetailsPanel } from "../components/documents/DocumentDetailsPanel";
 import { mapInvoiceToDocument } from "@/lib/documentTemplates/mapDocumentData";
 import type { DocumentLineItemInput } from "@/types/lineItems";
 
@@ -59,6 +60,7 @@ export function Invoices() {
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: invoices, loading, error, reload } = useDocuments("invoices");
+  const clearDocumentIdFromUrl = useClearDocumentIdFromUrl();
 
   const loadStats = useCallback(async () => {
     try {
@@ -97,28 +99,43 @@ export function Invoices() {
   }, [filteredInvoices, selectedInvoiceId]);
 
   useEffect(() => {
-    if (!selectedInvoiceId) {
-      setPreviewInvoice(null);
+    if (!selectedInvoiceId || loading) {
+      if (!selectedInvoiceId) setPreviewInvoice(null);
       return;
     }
 
-    const fallback = filteredInvoices.find((invoice) => invoice.id === selectedInvoiceId);
+    if (!filteredInvoices.some((invoice) => invoice.id === selectedInvoiceId)) {
+      return;
+    }
+
+    let cancelled = false;
     setPreviewLoading(true);
 
     fetchInvoice(selectedInvoiceId)
-      .then((detail) => setPreviewInvoice(detail as InvoiceDetail))
-      .catch(() => {
-        if (fallback) setPreviewInvoice(fallback as InvoiceDetail);
-        else toast.error("Erreur de chargement de la facture");
+      .then((detail) => {
+        if (!cancelled) setPreviewInvoice(detail as InvoiceDetail);
       })
-      .finally(() => setPreviewLoading(false));
-  }, [selectedInvoiceId, filteredInvoices]);
+      .catch((err) => {
+        if (cancelled) return;
+        const fallback = filteredInvoices.find((invoice) => invoice.id === selectedInvoiceId);
+        if (fallback) setPreviewInvoice(fallback as InvoiceDetail);
+        else toast.error(err instanceof Error ? err.message : "Erreur de chargement de la facture");
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedInvoiceId, filteredInvoices, loading]);
 
   const handleSelectInvoice = (id: string) => {
     setSelectedInvoiceId(id);
   };
 
-  useDocumentIdFromUrl(handleSelectInvoice);
+  const invoiceIds = useMemo(() => invoices.map((invoice) => invoice.id), [invoices]);
+  useDocumentIdFromUrl(handleSelectInvoice, invoiceIds, !loading);
 
   const totalAmount = stats?.invoices.totalAmount ?? 0;
 
@@ -151,10 +168,18 @@ export function Invoices() {
   const handleDelete = async () => {
     if (!selectedInvoiceId) return;
     await deleteInvoice(selectedInvoiceId);
-    toast.success("Facture supprimée");
-    setSelectedInvoiceId(null);
+    clearDocumentIdFromUrl();
     setPreviewInvoice(null);
-    await reload();
+    const fresh = await reload({ silent: true });
+    const query = searchQuery.trim().toLowerCase();
+    const visible = fresh?.filter(
+      (invoice) =>
+        !query ||
+        invoice.id.toLowerCase().includes(query) ||
+        invoice.client.toLowerCase().includes(query),
+    );
+    setSelectedInvoiceId(visible?.[0]?.id ?? null);
+    toast.success("Facture supprimée");
     await loadStats();
   };
 
@@ -279,6 +304,16 @@ export function Invoices() {
           <DocumentPreviewPanel
             title={`Aperçu Facture - ${previewInvoice?.id ?? "—"}`}
             data={previewInvoice ? mapInvoiceToDocument(previewInvoice) : null}
+          />
+          <DocumentDetailsPanel
+            documentType="invoice"
+            document={previewInvoice as InvoiceDetail | null}
+            onUpdated={(updated) => {
+              setPreviewInvoice(updated as InvoiceDetail);
+              void reload();
+              void loadStats();
+            }}
+            onIdChanged={(newId) => setSelectedInvoiceId(newId)}
           />
           <DocumentLineItemsPanel
             documentType="invoice"

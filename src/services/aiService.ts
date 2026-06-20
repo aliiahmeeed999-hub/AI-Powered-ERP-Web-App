@@ -1,4 +1,12 @@
-import type { AIGenerateResponse, AIHistoryStats, AISession, AIStatus } from "@/types/ai";
+import type {
+  AIChatConfirmResponse,
+  AIChatStateResponse,
+  AIChatTurnResponse,
+  AIGenerateResponse,
+  AIHistoryStats,
+  AISession,
+  AIStatus,
+} from "@/types/ai";
 import { apiFetch, getToken } from "./api";
 
 const API_BASE = "/api";
@@ -209,4 +217,43 @@ export async function exportAIHistory(): Promise<void> {
 export async function fetchAIStatus(refresh = false): Promise<AIStatus> {
   const query = refresh ? "?refresh=1" : "";
   return apiFetch<AIStatus>(`/ai/status${query}`);
+}
+
+export async function fetchChatState(): Promise<AIChatStateResponse> {
+  return apiFetch<AIChatStateResponse>("/ai/chat");
+}
+
+export async function sendChatMessage(
+  message: string,
+  options?: {
+    clientId?: string;
+    selection?: { type: "client" | "product"; id: string; jobIndex?: number };
+    sourceType?: InputSourceType;
+    sourceFileName?: string;
+  },
+): Promise<AIChatTurnResponse> {
+  return apiFetch<AIChatTurnResponse>("/ai/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message,
+      clientId: options?.clientId,
+      selection: options?.selection,
+      sourceType: options?.sourceType,
+      sourceFileName: options?.sourceFileName,
+    }),
+  });
+}
+
+export async function confirmChatConversation(stateId: string): Promise<AIChatConfirmResponse> {
+  return apiFetch<AIChatConfirmResponse>("/ai/chat/confirm", {
+    method: "POST",
+    body: JSON.stringify({ stateId }),
+  });
+}
+
+export async function resetChatConversation(): Promise<{ reset: boolean; stateId: string | null }> {
+  return apiFetch<{ reset: boolean; stateId: string | null }>("/ai/chat/reset", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }

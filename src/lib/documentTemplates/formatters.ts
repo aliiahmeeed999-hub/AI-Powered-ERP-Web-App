@@ -116,11 +116,7 @@ function normalizeLegacyId(type: "quote" | "invoice" | "delivery_note", id: stri
 }
 
 export function getDocumentReference(type: "quote" | "invoice" | "delivery_note", id: string): string {
-  if (type === "delivery_note") {
-    return "BL";
-  }
-
-  if (id.startsWith("DEVIS ") || id.startsWith("FA ")) {
+  if (id.startsWith("DEVIS ") || id.startsWith("FA ") || id.startsWith("BL ")) {
     return id;
   }
 

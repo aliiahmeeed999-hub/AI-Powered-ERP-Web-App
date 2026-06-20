@@ -1,7 +1,6 @@
 import { useRef, useState, useEffect, type ComponentType, type SVGProps } from "react";
 import { useLocation } from "react-router";
 import {
-  Sparkles,
   Eye,
   FileText,
   Truck,
@@ -14,6 +13,11 @@ import {
   Type,
   X,
   History,
+  Send,
+  Bot,
+  User,
+  CheckCircle2,
+  Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router";
@@ -22,20 +26,40 @@ import { Textarea } from "../components/ui/textarea";
 import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import {
+  confirmChatConversation,
   extractDocument,
   fetchAIStatus,
-  generateDocumentsStream,
+  fetchChatState,
+  resetChatConversation,
+  sendChatMessage,
   transcribeVoice,
-  type AIStreamExtraction,
   type InputSourceType,
 } from "@/services/aiService";
-import type { AIGenerateResponse, AIStatus, AIDocumentBatch } from "@/types/ai";
+import type {
+  AIChatConfirmResponse,
+  AIChatMessage,
+  AIChatSuggestion,
+  AIChatTurnResponse,
+  AIConversationStep,
+  AIStatus,
+  AIDocumentBatch,
+} from "@/types/ai";
 import { DocumentViewDialog } from "../components/documents/DocumentViewDialog";
 import {
   loadDocumentPreview,
   type DocumentPreviewType,
 } from "@/lib/documentTemplates/loadDocumentPreview";
 import type { InfoJobDocumentData } from "../components/documents/InfoJobDocumentSheet";
+import type { DocumentLineItemInput } from "@/types/lineItems";
+import {
+  updateDeliveryNoteLineItems,
+  updateInvoiceLineItems,
+  updateQuoteLineItems,
+  fetchQuote,
+  fetchInvoice,
+  fetchDeliveryNote,
+} from "@/services/documentService";
+import type { DeliveryNote, Invoice, Quote } from "@/types/documents";
 
 type InputMode = InputSourceType;
 
@@ -59,37 +83,83 @@ const INPUT_MODES: { id: InputMode; label: string; icon: typeof Type }[] = [
   { id: "document", label: "Document", icon: Upload },
 ];
 
+const WELCOME_MESSAGE: AIChatMessage = {
+  role: "assistant",
+  content:
+    "Bonjour ! Décrivez vos besoins (devis, facture, bon de livraison…) en français, anglais ou arabe. Je poserai des questions si des informations manquent, puis je vous demanderai confirmation avant de créer les documents.",
+  timestamp: new Date().toISOString(),
+};
+
+function isConfirmStep(step: AIConversationStep | null): boolean {
+  return step === "confirm_summary";
+}
+
 export function AIMagicInput() {
   const location = useLocation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const [inputMode, setInputMode] = useState<InputMode>("text");
-  const [prompt, setPrompt] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [messages, setMessages] = useState<AIChatMessage[]>([]);
+  const [stateId, setStateId] = useState<string | null>(null);
+  const [chatStep, setChatStep] = useState<AIConversationStep | null>(null);
+  const [suggestions, setSuggestions] = useState<AIChatSuggestion[]>([]);
   const [sourceType, setSourceType] = useState<InputSourceType>("text");
   const [sourceFileName, setSourceFileName] = useState<string | undefined>();
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
-  const [result, setResult] = useState<AIGenerateResponse | null>(null);
+  const [confirmResult, setConfirmResult] = useState<AIChatConfirmResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
-  const [streamProgress, setStreamProgress] = useState<string | null>(null);
-  const [streamExtraction, setStreamExtraction] = useState<AIStreamExtraction | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
   const [viewLoading, setViewLoading] = useState(false);
   const [viewData, setViewData] = useState<InfoJobDocumentData | null>(null);
+  const [viewRecord, setViewRecord] = useState<Quote | Invoice | DeliveryNote | null>(null);
   const [viewTitle, setViewTitle] = useState("");
+  const [viewContext, setViewContext] = useState<{ docKey: GeneratedDocKey; docId: string } | null>(
+    null,
+  );
+
+  const applyChatResponse = (response: AIChatTurnResponse) => {
+    setStateId(response.stateId);
+    setChatStep(response.step);
+    setMessages(response.messages.length > 0 ? response.messages : [WELCOME_MESSAGE]);
+    setSuggestions(response.suggestions ?? []);
+    if (response.provider === "local") {
+      toast.warning(
+        response.fallbackReason ?? "OpenAI indisponible — extraction locale utilisée.",
+      );
+    }
+    if (response.step === "done" && response.session) {
+      setConfirmResult({
+        stateId: response.stateId,
+        step: "done",
+        assistantMessage: response.assistantMessage,
+        session: response.session,
+        documents: response.documents ?? {},
+        documentBatches: response.documentBatches,
+        totalDocuments: response.totalDocuments,
+        clientCount: response.clientCount,
+        productsSynced: response.productsSynced,
+      });
+    }
+  };
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, chatStep, confirmResult]);
 
   useEffect(() => {
     const state = location.state as { prompt?: string } | null;
     if (state?.prompt?.trim()) {
-      setPrompt(state.prompt.trim());
-      setSourceType("text");
-      setInputMode("text");
+      setChatInput(state.prompt.trim());
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
@@ -105,41 +175,75 @@ export function AIMagicInput() {
     return () => window.removeEventListener("focus", loadStatus);
   }, []);
 
-  const handleGenerate = async () => {
+  useEffect(() => {
+    fetchChatState()
+      .then(({ state }) => {
+        if (state && state.messages.length > 0) {
+          setStateId(state.stateId);
+          setChatStep(state.step);
+          setMessages(state.messages);
+          if (state.sourceType) setSourceType(state.sourceType as InputSourceType);
+          if (state.sourceFileName) setSourceFileName(state.sourceFileName);
+        } else {
+          setMessages([WELCOME_MESSAGE]);
+        }
+      })
+      .catch(() => {
+        setMessages([WELCOME_MESSAGE]);
+      });
+  }, []);
+
+  const handleSendMessage = async (text: string, selection?: AIChatSuggestion) => {
     if (aiDisabled) {
       toast.error("Le traitement IA est désactivé dans les paramètres");
       return;
     }
-    if (!prompt.trim()) {
-      toast.error("Veuillez saisir ou fournir une demande");
+    const trimmed = text.trim();
+    if (!trimmed && !selection) {
+      toast.error("Veuillez saisir un message");
       return;
     }
 
     setIsProcessing(true);
     setError(null);
-    setResult(null);
-    setStreamProgress(null);
-    setStreamExtraction(null);
+    setConfirmResult(null);
 
     try {
-      const response = await generateDocumentsStream(
-        prompt.trim(),
-        { sourceType, sourceFileName },
+      const response = await sendChatMessage(trimmed || (selection ? `Sélection : ${selection.label}` : ""), {
+        sourceType,
+        sourceFileName,
+        selection: selection
+          ? { type: selection.type, id: selection.id, jobIndex: selection.jobIndex }
+          : undefined,
+      });
+      applyChatResponse(response);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Erreur de conversation";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setIsProcessing(false);
+      setChatInput("");
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (!stateId) return;
+    setIsConfirming(true);
+    setError(null);
+    try {
+      const response = await confirmChatConversation(stateId);
+      setConfirmResult(response);
+      setChatStep("done");
+      setMessages((prev) => [
+        ...prev,
         {
-          onProgress: (data) => setStreamProgress(data.message),
-          onExtraction: (data) => setStreamExtraction(data),
+          role: "assistant",
+          content: response.assistantMessage,
+          timestamp: new Date().toISOString(),
         },
-      );
-      setResult(response);
-      if (response.provider === "local") {
-        toast.warning(
-          response.fallbackReason ??
-            "OpenAI indisponible — extraction locale utilisée.",
-        );
-      }
-      toast.success(
-        `${response.totalDocuments ?? response.session.documentsGenerated.length} document(s) généré(s) pour ${response.clientCount ?? 1} client(s)`,
-      );
+      ]);
+      toast.success(response.assistantMessage);
       const synced = response.productsSynced;
       if (synced && (synced.created > 0 || synced.updated > 0)) {
         const parts: string[] = [];
@@ -148,23 +252,36 @@ export function AIMagicInput() {
         toast.success(`Catalogue Produits & Services : ${parts.join(", ")}`);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Erreur de génération";
+      const message = err instanceof Error ? err.message : "Erreur de confirmation";
       setError(message);
       toast.error(message);
     } finally {
-      setIsProcessing(false);
-      setStreamProgress(null);
+      setIsConfirming(false);
     }
   };
 
-  const handleReset = () => {
-    setPrompt("");
-    setResult(null);
+  const handleModify = () => {
+    setChatStep("ask_missing_fields");
+    void handleSendMessage("Je souhaite modifier certaines informations.");
+  };
+
+  const handleReset = async () => {
+    try {
+      await resetChatConversation();
+    } catch {
+      /* ignore reset errors */
+    }
+    setChatInput("");
+    setMessages([WELCOME_MESSAGE]);
+    setStateId(null);
+    setChatStep(null);
+    setSuggestions([]);
+    setConfirmResult(null);
     setError(null);
-    setStreamExtraction(null);
-    setStreamProgress(null);
     setViewOpen(false);
     setViewData(null);
+    setViewRecord(null);
+    setViewContext(null);
     setSourceType("text");
     setSourceFileName(undefined);
     setUploadedFileName(null);
@@ -172,21 +289,94 @@ export function AIMagicInput() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const loadViewRecord = async (docKey: GeneratedDocKey, docId: string) => {
+    if (docKey === "quote") return fetchQuote(docId);
+    if (docKey === "invoice") return fetchInvoice(docId);
+    return fetchDeliveryNote(docId);
+  };
+
   const handleViewDocument = async (docKey: GeneratedDocKey, docId: string, docTitle: string) => {
     setViewOpen(true);
     setViewLoading(true);
     setViewData(null);
+    setViewRecord(null);
+    setViewContext({ docKey, docId });
     setViewTitle(`${docTitle} ${docId}`);
     try {
-      const data = await loadDocumentPreview(DOCUMENT_PREVIEW_TYPES[docKey], docId);
+      const [data, record] = await Promise.all([
+        loadDocumentPreview(DOCUMENT_PREVIEW_TYPES[docKey], docId),
+        loadViewRecord(docKey, docId),
+      ]);
       setViewData(data);
+      setViewRecord(record);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur de chargement du document");
       setViewOpen(false);
+      setViewContext(null);
     } finally {
       setViewLoading(false);
     }
   };
+
+  const refreshViewDocument = async (docKey: GeneratedDocKey, docId: string) => {
+    const [data, record] = await Promise.all([
+      loadDocumentPreview(DOCUMENT_PREVIEW_TYPES[docKey], docId),
+      loadViewRecord(docKey, docId),
+    ]);
+    setViewData(data);
+    setViewRecord(record);
+    return data;
+  };
+
+  const handleDocumentUpdated = async (updated: Quote | Invoice | DeliveryNote) => {
+    if (!viewContext) return;
+    setViewRecord(updated);
+    const activeId = updated.id;
+    if (activeId !== viewContext.docId) {
+      setViewContext({ docKey: viewContext.docKey, docId: activeId });
+      setViewTitle((current) => current.replace(viewContext.docId, activeId));
+    }
+    try {
+      await refreshViewDocument(viewContext.docKey, activeId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur de mise à jour de l'aperçu");
+    }
+  };
+
+  const handleLineItemsSaved = async (items: DocumentLineItemInput[]) => {
+    if (!viewContext) return;
+    setViewData((current) => (current ? { ...current, lineItems: items } : current));
+    try {
+      await refreshViewDocument(viewContext.docKey, viewContext.docId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur de mise à jour de l'aperçu");
+    }
+  };
+
+  const viewEditable = viewContext
+    ? {
+        documentType: DOCUMENT_PREVIEW_TYPES[viewContext.docKey],
+        documentId: viewContext.docId,
+        document: viewRecord,
+        lineItems: viewData?.lineItems as DocumentLineItemInput[] | undefined,
+        onDocumentUpdated: (document: Quote | Invoice | DeliveryNote) => {
+          void handleDocumentUpdated(document);
+        },
+        onDocumentIdChanged: (newId: string) => {
+          setViewContext({ docKey: viewContext.docKey, docId: newId });
+          setViewTitle((current) => current.replace(viewContext.docId, newId));
+        },
+        onSaved: (items: DocumentLineItemInput[]) => {
+          void handleLineItemsSaved(items);
+        },
+        updateLineItems:
+          viewContext.docKey === "quote"
+            ? updateQuoteLineItems
+            : viewContext.docKey === "invoice"
+              ? updateInvoiceLineItems
+              : updateDeliveryNoteLineItems,
+      }
+    : null;
 
   const switchMode = (mode: InputMode) => {
     if (aiDisabled) {
@@ -226,10 +416,10 @@ export function AIMagicInput() {
         setIsTranscribing(true);
         try {
           const { text } = await transcribeVoice(blob);
-          setPrompt(text);
           setSourceType("voice");
           setSourceFileName(undefined);
-          toast.success("Transcription vocale terminée");
+          await handleSendMessage(text);
+          toast.success("Message vocal envoyé");
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Erreur de transcription");
         } finally {
@@ -254,11 +444,13 @@ export function AIMagicInput() {
     setError(null);
     try {
       const { text, fileName } = await extractDocument(file);
-      setPrompt(text);
       setSourceType("document");
       setSourceFileName(fileName);
       setUploadedFileName(fileName);
-      toast.success(`Document "${fileName}" analysé`);
+      await handleSendMessage(
+        `[Document importé : ${fileName}]\n\n${text}`,
+      );
+      toast.success(`Document "${fileName}" analysé et envoyé à l'assistant`);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erreur d'extraction";
       setError(message);
@@ -270,18 +462,19 @@ export function AIMagicInput() {
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) handleFileUpload(file);
+    if (file) void handleFileUpload(file);
   };
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
-    if (file) handleFileUpload(file);
+    if (file) void handleFileUpload(file);
   };
 
-  const busy = isProcessing || isTranscribing || isExtracting;
+  const busy = isProcessing || isTranscribing || isExtracting || isConfirming;
   const aiDisabled = aiStatus?.features?.enabled === false || aiStatus?.settings?.enabled === false;
   const voiceAvailable = !aiDisabled && (aiStatus?.features?.voiceTranscription ?? true);
+  const result = confirmResult;
 
   return (
     <div className="p-6 space-y-6">
@@ -320,26 +513,19 @@ export function AIMagicInput() {
             <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Chatbot IA</p>
             <h1 className="mt-3 text-3xl font-semibold text-foreground">Saisie Magique IA</h1>
             <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
-              Saisissez du texte, dictez à la voix ou importez un document. L&apos;IA extrait les
-              informations et génère vos documents commerciaux.
+              Conversation multi-tours : l&apos;assistant pose des questions, propose des correspondances
+              clients/produits, puis demande confirmation avant de créer vos documents.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button
               size="lg"
-              className="rounded-2xl bg-[#6366F1] hover:bg-[#4F46E5]"
-              onClick={handleGenerate}
-              disabled={busy || isRecording || aiDisabled}
+              variant="outline"
+              className="rounded-2xl"
+              onClick={() => void handleReset()}
+              disabled={busy || isRecording}
             >
-              {isProcessing ? (
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-              ) : (
-                <Sparkles className="w-5 h-5 mr-2" />
-              )}
-              {isProcessing ? "Génération..." : "Générer"}
-            </Button>
-            <Button size="lg" variant="outline" className="rounded-2xl" onClick={handleReset} disabled={busy}>
-              Réinitialiser
+              Nouvelle conversation
             </Button>
             <Button size="lg" variant="outline" className="rounded-2xl gap-2" asChild>
               <Link to="/ai-history">
@@ -350,7 +536,6 @@ export function AIMagicInput() {
           </div>
         </div>
 
-        {/* Input mode selector */}
         <div className="mt-6 flex flex-wrap gap-2">
           {INPUT_MODES.map((mode) => {
             const Icon = mode.icon;
@@ -374,35 +559,33 @@ export function AIMagicInput() {
           })}
         </div>
 
-        {/* Voice input */}
         {inputMode === "voice" && (
-          <div className="erp-surface-accent mt-4 flex flex-col items-center gap-4 p-8">
+          <div className="erp-surface-accent mt-4 flex flex-col items-center gap-4 p-6">
             <button
               type="button"
               onClick={isRecording ? stopRecording : startRecording}
               disabled={isTranscribing || isProcessing}
-              className={`flex h-20 w-20 items-center justify-center rounded-full transition ${
+              className={`flex h-16 w-16 items-center justify-center rounded-full transition ${
                 isRecording
                   ? "bg-red-500 text-white animate-pulse shadow-lg shadow-red-500/30"
                   : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25"
               }`}
             >
-              {isRecording ? <MicOff className="h-8 w-8" /> : <Mic className="h-8 w-8" />}
+              {isRecording ? <MicOff className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
             </button>
             <p className="text-sm text-muted-foreground">
               {isTranscribing
-                ? "Transcription en cours via OpenAI Whisper..."
+                ? "Transcription et envoi en cours..."
                 : isRecording
-                ? "Enregistrement... Cliquez pour arrêter"
-                : "Cliquez sur le micro et décrivez votre besoin"}
+                  ? "Enregistrement... Cliquez pour arrêter et envoyer"
+                  : "Dictez votre demande — elle sera envoyée directement dans le chat"}
             </p>
           </div>
         )}
 
-        {/* Document upload */}
         {inputMode === "document" && (
           <div
-            className="mt-4 flex flex-col items-center gap-3 rounded-[20px] border-2 border-dashed border-border bg-muted/40 p-8 text-center transition hover:border-primary/40"
+            className="mt-4 flex flex-col items-center gap-3 rounded-[20px] border-2 border-dashed border-border bg-muted/40 p-6 text-center transition hover:border-primary/40"
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
           >
@@ -416,7 +599,7 @@ export function AIMagicInput() {
             {isExtracting ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                Extraction du document en cours...
+                Extraction et envoi au chat...
               </div>
             ) : uploadedFileName ? (
               <div className="flex items-center gap-3">
@@ -427,7 +610,6 @@ export function AIMagicInput() {
                   onClick={() => {
                     setUploadedFileName(null);
                     setSourceFileName(undefined);
-                    setPrompt("");
                     if (fileInputRef.current) fileInputRef.current.value = "";
                   }}
                   className="text-muted-foreground hover:text-foreground"
@@ -454,46 +636,100 @@ export function AIMagicInput() {
           </div>
         )}
 
-        {/* Shared text area (editable transcript / extracted content) */}
-        <Textarea
-          placeholder={
-            inputMode === "voice"
-              ? "La transcription vocale apparaîtra ici. Vous pouvez la modifier avant de générer."
-              : inputMode === "document"
-              ? "Le contenu extrait du document apparaîtra ici. Vous pouvez le modifier avant de générer."
-              : "Exemple : Crée un devis, un bon de livraison et une facture pour un client, avec le détail des prestations et montants HT."
-          }
-          className="mt-4 min-h-[200px] border-border bg-muted/30 text-sm"
-          value={prompt}
-          onChange={(e) => {
-            setPrompt(e.target.value);
-            if (sourceType !== "text") setSourceType(inputMode === "voice" ? "voice" : inputMode === "document" ? "document" : "text");
-          }}
-          disabled={busy || isRecording}
-        />
+        <div className="mt-6 flex max-h-[420px] min-h-[280px] flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-muted/20 p-4">
+          {messages.map((msg, index) => (
+            <ChatBubble key={`${msg.timestamp}-${index}`} message={msg} />
+          ))}
+
+          {isProcessing && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              L&apos;assistant réfléchit...
+            </div>
+          )}
+
+          {suggestions.length > 0 && !confirmResult && chatStep !== "conversation" && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {suggestions.map((s) => (
+                <button
+                  key={`${s.type}-${s.id}-${s.jobIndex ?? 0}`}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSendMessage(`Je choisis : ${s.label}`, s)}
+                  className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
+                >
+                  {s.type === "client" ? "Client" : "Produit"} : {s.label}
+                  {s.meta ? ` (${s.meta})` : ""}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isConfirmStep(chatStep) && !confirmResult && (
+            <Card className="mt-2 border-primary/20 bg-primary/5 p-4">
+              <p className="text-sm font-medium text-foreground">Prêt à créer les documents ?</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Vérifiez le récapitulatif ci-dessus, puis confirmez ou demandez une modification.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button
+                  className="rounded-xl bg-[#6366F1] hover:bg-[#4F46E5]"
+                  onClick={() => void handleConfirm()}
+                  disabled={busy || !stateId}
+                >
+                  {isConfirming ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                  )}
+                  Confirmer
+                </Button>
+                <Button variant="outline" className="rounded-xl" onClick={handleModify} disabled={busy}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Modifier
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          <div ref={messagesEndRef} />
+        </div>
+
+        {inputMode === "text" && (
+          <div className="mt-4 flex gap-2">
+            <Textarea
+              placeholder="Exemple : Crée un devis et une facture pour InfoJob — maintenance climatisation — 1 800 MAD HT"
+              className="min-h-[80px] flex-1 border-border bg-muted/30 text-sm"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              disabled={busy || isRecording || aiDisabled}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSendMessage(chatInput);
+                }
+              }}
+            />
+            <Button
+              size="lg"
+              className="h-auto rounded-2xl bg-[#6366F1] px-4 hover:bg-[#4F46E5]"
+              onClick={() => void handleSendMessage(chatInput)}
+              disabled={busy || isRecording || aiDisabled || !chatInput.trim()}
+            >
+              {isProcessing ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Send className="h-5 w-5" />
+              )}
+            </Button>
+          </div>
+        )}
 
         {sourceType !== "text" && (
           <div className="mt-3 flex items-center gap-2">
             <Badge variant="outline" className="border-primary text-primary">
               {sourceType === "voice" ? "Entrée vocale" : `Document: ${sourceFileName ?? "importé"}`}
             </Badge>
-          </div>
-        )}
-
-        {isProcessing && (
-          <div className="erp-surface-accent mt-4 space-y-3 p-4 text-sm text-muted-foreground">
-            <div className="flex items-center gap-3">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <span>{streamProgress ?? "Analyse OpenAI et création des documents..."}</span>
-            </div>
-            {streamExtraction && (
-              <div className="rounded-xl border border-border bg-card/80 px-3 py-2 text-xs text-muted-foreground">
-                <span className="font-medium text-primary">Extraction — </span>
-                {streamExtraction.clientCount > 1
-                  ? `${streamExtraction.clientCount} clients détectés`
-                  : `${streamExtraction.jobs[0]?.client ?? ""} · ${streamExtraction.jobs[0]?.service ?? ""}`}
-              </div>
-            )}
           </div>
         )}
 
@@ -514,28 +750,6 @@ export function AIMagicInput() {
               <p><span className="font-medium">Prestation:</span> {result.session.extractedData.service}</p>
               <p><span className="font-medium">Montant:</span> {result.session.extractedData.amount}</p>
             </div>
-            {result.session.extractedData.jobs && result.session.extractedData.jobs.length > 1 && (
-              <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-card">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border bg-muted/50 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Client</th>
-                      <th className="px-3 py-2 font-medium">Service</th>
-                      <th className="px-3 py-2 font-medium">TTC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.session.extractedData.jobs.map((job) => (
-                      <tr key={job.client} className="border-b last:border-0">
-                        <td className="px-3 py-2">{job.client}</td>
-                        <td className="px-3 py-2">{job.service}</td>
-                        <td className="px-3 py-2">{job.amount}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </Card>
 
           <div className="space-y-2">
@@ -602,7 +816,40 @@ export function AIMagicInput() {
         title={viewTitle}
         loading={viewLoading}
         data={viewData}
+        editable={viewEditable}
       />
+    </div>
+  );
+}
+
+function ChatBubble({ message }: { message: AIChatMessage }) {
+  const isUser = message.role === "user";
+  const parts = message.content.split(/(\*\*[^*]+\*\*)/g);
+
+  return (
+    <div className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
+      <div
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+          isUser ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+      </div>
+      <div
+        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${
+          isUser
+            ? "bg-primary text-primary-foreground"
+            : "border border-border bg-card text-foreground"
+        }`}
+      >
+        {parts.map((part, index) =>
+          part.startsWith("**") && part.endsWith("**") ? (
+            <strong key={index}>{part.slice(2, -2)}</strong>
+          ) : (
+            <span key={index}>{part}</span>
+          ),
+        )}
+      </div>
     </div>
   );
 }
@@ -632,7 +879,7 @@ function DocumentCard({ title, number, icon: Icon, color, status, onView }: Docu
       </Badge>
       <Button size="sm" variant="outline" className="w-full" onClick={onView}>
         <Eye className="w-4 h-4 mr-1" />
-        Aperçu & PDF
+        Voir, modifier & exporter
       </Button>
     </Card>
   );

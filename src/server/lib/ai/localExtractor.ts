@@ -119,21 +119,28 @@ function parseVatRate(prompt: string): number {
 
 function parseClient(prompt: string): string {
   const patterns = [
+    /(?:pour|client)\s+([A-Za-zÀ-ü][A-Za-zÀ-ü0-9\s'-]{1,30})(?:\s+(?:avec|—|-|\d|mad|ht|facture|devis))/i,
     /(?:client\s+)?name\s+is\s+([^.\n,;]+)/i,
     /nom\s+(?:du\s+)?client\s*(?:est|:)?\s*([^.\n,;]+)/i,
     /(?:pour|client|soci[eé]t[eé]|entreprise)\s+([A-ZÀ-Üa-zà-ü][A-Za-zÀ-ü0-9\s&.-]{2,40})/i,
-    /(?:pour|client)\s+([^\n,;.]{3,40})/i,
   ];
 
   for (const pattern of patterns) {
     const match = prompt.match(pattern);
-    if (match?.[1]) return match[1].trim();
+    if (match?.[1]) {
+      const name = match[1].trim();
+      if (name.length >= 2 && !/^(?:facture|devis|bon|livraison|fais|crée)/i.test(name)) {
+        return name;
+      }
+    }
   }
 
-  const companyMatch = prompt.match(/\b([A-ZÀ-Ü][A-ZÀ-Ü0-9\s&.-]{2,})\b/);
-  if (companyMatch?.[1] && companyMatch[1].length <= 40) return companyMatch[1].trim();
+  const inlineMatch = prompt.match(
+    /\b([A-Za-zÀ-ü][A-Za-zÀ-ü0-9'-]{1,25})\s+\d+\s+(?:clim|climatiseur|produit|article)/i,
+  );
+  if (inlineMatch?.[1]) return inlineMatch[1].trim();
 
-  return "Client Général";
+  return "";
 }
 
 function parseService(prompt: string): string {
@@ -161,7 +168,7 @@ function parseAddress(prompt: string): string | null {
 function scoreConfidence(jobs: BusinessJob[], documentsToCreate: string[]): number {
   let score = 50;
   if (jobs.length > 1) score += 10;
-  const withClient = jobs.filter((job) => job.client !== "Client Général").length;
+  const withClient = jobs.filter((job) => job.client && job.client.length >= 2).length;
   const withAmount = jobs.filter((job) => job.amountHT != null && job.amountHT > 0).length;
   score += Math.round((withClient / jobs.length) * 20);
   score += Math.round((withAmount / jobs.length) * 15);
