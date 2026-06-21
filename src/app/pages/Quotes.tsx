@@ -31,6 +31,7 @@ import { DocumentDetailsPanel } from "../components/documents/DocumentDetailsPan
 import { mapQuoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
 import type { DocumentLineItemInput } from "@/types/lineItems";
 import type { Quote } from "@/types/documents";
+import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
 
 function formatMad(value: number): string {
   return `${value.toLocaleString("fr-FR")} MAD`;
@@ -211,10 +212,11 @@ export function Quotes() {
   }
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-end">
-        <Button className="bg-primary hover:bg-primary/90" onClick={() => setCreateOpen(true)}>
-          <Plus className="w-5 h-5 mr-2" />
+    <div className="erp-page">
+      <div className="erp-page-header">
+        <div />
+        <Button className="w-full bg-primary hover:bg-primary/90 sm:w-auto" onClick={() => setCreateOpen(true)}>
+          <Plus className="mr-2 h-5 w-5" />
           Nouveau Devis
         </Button>
       </div>
@@ -243,6 +245,7 @@ export function Quotes() {
       </Card>
 
       <Card>
+        <div className="erp-table-scroll hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -280,6 +283,31 @@ export function Quotes() {
             ))}
           </TableBody>
         </Table>
+        </div>
+        <div className="space-y-3 p-4 md:hidden">
+          {filteredQuotes.map((quote) => (
+            <MobileRecordCard
+              key={quote.id}
+              selected={selectedQuoteId === quote.id}
+              onClick={() => handleSelectQuote(quote.id)}
+            >
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+                <span className="font-semibold">{quote.id}</span>
+                {quote.aiGenerated && (
+                  <Badge variant="outline" className="text-[10px] border-primary text-primary">
+                    IA
+                  </Badge>
+                )}
+              </div>
+              <div className="mt-3 space-y-2">
+                <MobileRecordRow label="Client" value={quote.client} />
+                <MobileRecordRow label="Date" value={quote.date} />
+                <MobileRecordRow label="Montant" value={quote.amount} />
+              </div>
+            </MobileRecordCard>
+          ))}
+        </div>
       </Card>
 
       {previewLoading ? (

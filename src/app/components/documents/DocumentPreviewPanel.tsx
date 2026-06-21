@@ -49,7 +49,7 @@ export function DocumentPreviewPanel({ title, data, hideTitle = false }: Documen
   if (!data) return null;
 
   return (
-    <Card className="overflow-hidden p-6 print:border-none print:bg-white print:shadow-none">
+    <Card className="overflow-hidden p-4 sm:p-6 print:border-none print:bg-white print:shadow-none">
       {!hideTitle && title ? (
         <h3 className="mb-4 text-lg font-semibold print-hidden">{title}</h3>
       ) : null}

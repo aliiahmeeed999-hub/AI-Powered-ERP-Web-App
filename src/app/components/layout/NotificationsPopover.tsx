@@ -113,7 +113,7 @@ export function NotificationsPopover() {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[380px] overflow-hidden rounded-[18px] border-border p-0 shadow-lg"
+        className="w-[min(calc(100vw-2rem),380px)] overflow-hidden rounded-[18px] border-border p-0 shadow-lg"
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>

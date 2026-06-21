@@ -13,6 +13,7 @@ import {
   type ValidationQuestion,
 } from "../../lib/ai/validation.js";
 import { mergeExtractionDraft } from "../../lib/ai/draftMerge.js";
+import { resolveDocumentsToCreate } from "../../lib/ai/documentTypes.js";
 import {
   searchClientMatches,
   searchProductMatches,
@@ -725,10 +726,19 @@ export async function processChatTurn(input: ChatTurnInput): Promise<ChatTurnRes
   const { extraction, provider, model, fallbackReason } = extractionResult;
 
   let draft = mergeExtractionDraft(existingDraft, extraction);
-  const intentDocTypes = intentToDocumentTypes(intent) ?? intentResult.entities.documentTypes;
-  if (intentDocTypes?.length && workflowState !== "confirm_summary") {
-    draft = { ...draft, documentsToCreate: intentDocTypes };
-  }
+  const conversationText = messages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content)
+    .join("\n");
+  draft = {
+    ...draft,
+    documentsToCreate: resolveDocumentsToCreate({
+      intent,
+      entityDocTypes: intentResult.entities.documentTypes,
+      extractionDocTypes: draft.documentsToCreate,
+      conversationText,
+    }),
+  };
 
   if (selectedClientId && draft.jobs.length === 1) {
     const client = await getClient(input.organizationId, selectedClientId);

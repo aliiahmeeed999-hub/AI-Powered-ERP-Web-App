@@ -95,7 +95,7 @@ export function DocumentLineItemsEditor({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <Label>Articles / Services</Label>
         {!hidePrices ? (
           <div className="text-sm font-medium text-primary">
@@ -174,7 +174,7 @@ export function DocumentLineItemsEditor({
 
         {showCatalog && products.length > 0 && (
           <Select value={catalogValue} onValueChange={addFromCatalog} disabled={disabled}>
-            <SelectTrigger className="w-[240px]">
+            <SelectTrigger className="w-full sm:w-[240px]">
               <SelectValue placeholder="Ajouter depuis le catalogue" />
             </SelectTrigger>
             <SelectContent>

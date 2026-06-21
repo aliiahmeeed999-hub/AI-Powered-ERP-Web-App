@@ -152,10 +152,10 @@ export function Settings() {
   }
 
   return (
-    <div className="p-6 space-y-5">
-      {/* Settings Tabs */}
+    <div className="erp-page">
       <Tabs defaultValue="company" className="space-y-6">
-        <TabsList>
+        <div className="erp-tabs-scroll">
+        <TabsList className="h-auto min-h-9">
           <TabsTrigger value="company">
             <Building className="w-4 h-4 mr-2" />
             Entreprise
@@ -181,10 +181,11 @@ export function Settings() {
             Notifications
           </TabsTrigger>
         </TabsList>
+        </div>
 
         {/* Company Settings */}
         <TabsContent value="company">
-          <Card className="p-6 space-y-6">
+          <Card className="p-4 space-y-6 sm:p-6">
             <div>
               <h3 className="text-lg font-semibold mb-4">Informations de l'Entreprise</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -294,7 +295,7 @@ export function Settings() {
 
             <div>
               <h3 className="text-lg font-semibold mb-4">Logo & Branding</h3>
-              <div className="flex items-center gap-6">
+              <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
                 <div className="w-16 h-16 rounded-lg overflow-hidden bg-gradient-to-br from-[#6D5DFC] to-[#8B5CF6] flex items-center justify-center">
                   {settings.companyLogoUrl ? (
                     <img src={settings.companyLogoUrl} alt="Logo" className="h-full w-full object-contain bg-white dark:bg-white" />
@@ -333,7 +334,7 @@ export function Settings() {
 
             <div className="flex justify-end">
               <Button
-                className="bg-primary hover:bg-primary/90"
+                className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
                 disabled={saving === "company"}
                 onClick={() =>
                   saveSection("company", [
@@ -364,11 +365,11 @@ export function Settings() {
 
         {/* Users Management */}
         <TabsContent value="users">
-          <Card className="p-6 space-y-6">
-            <div className="flex items-center justify-between">
+          <Card className="p-4 space-y-6 sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h3 className="text-lg font-semibold">Gestion des Utilisateurs</h3>
               {isAdmin ? (
-                <Button className="bg-primary hover:bg-primary/90" onClick={() => setInviteOpen(true)}>
+                <Button className="w-full bg-primary hover:bg-primary/90 sm:w-auto" onClick={() => setInviteOpen(true)}>
                   Inviter un utilisateur
                 </Button>
               ) : null}
@@ -388,8 +389,8 @@ export function Settings() {
 
             <div className="space-y-4">
               {users.map((user) => (
-                <div key={user.id} className="flex items-center justify-between p-4 border border-border rounded-lg">
-                  <div className="flex items-center gap-4">
+                <div key={user.id} className="flex flex-col gap-4 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-4">
                     <div className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center font-medium">
                       {user.name.charAt(0)}
                     </div>
@@ -398,8 +399,7 @@ export function Settings() {
                       <p className="text-sm text-muted-foreground">{user.email}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-sm">{user.role}</span>
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-4">
                     <span className="text-sm erp-text-success">{user.status}</span>
                     <Button variant="outline" size="sm" onClick={() => setEditingUser({ id: user.id, name: user.name, role: user.roleKey ?? "user" })}>
                       Modifier
@@ -436,13 +436,13 @@ export function Settings() {
 
         {/* Permissions */}
         <TabsContent value="permissions">
-          <Card className="p-6 space-y-6">
+          <Card className="p-4 space-y-6 sm:p-6">
             <h3 className="text-lg font-semibold">Rôles & Permissions</h3>
 
             <div className="space-y-6">
               {roles.map((roleData, index) => (
                 <div key={index} className="border border-border rounded-lg p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <h4 className="font-semibold">{roleData.role}</h4>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -463,11 +463,11 @@ export function Settings() {
 
         {/* AI Configuration */}
         <TabsContent value="ai">
-          <Card className="p-6 space-y-6">
+          <Card className="p-4 space-y-6 sm:p-6">
             <h3 className="text-lg font-semibold">Configuration de l'Intelligence Artificielle</h3>
 
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">Activation de l'IA</p>
                   <p className="text-sm text-muted-foreground">
@@ -483,7 +483,7 @@ export function Settings() {
               <Separator />
 
               <div className={`space-y-6 ${parseBool(settings.aiEnabled, true) ? "" : "opacity-50 pointer-events-none"}`}>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="font-medium">Auto-validation</p>
                     <p className="text-sm text-muted-foreground">
@@ -522,7 +522,7 @@ export function Settings() {
 
                 <Separator />
 
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="font-medium">Reconnaissance vocale</p>
                     <p className="text-sm text-muted-foreground">
@@ -538,7 +538,7 @@ export function Settings() {
 
                 <Separator />
 
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="font-medium">Apprentissage automatique</p>
                     <p className="text-sm text-muted-foreground">
@@ -556,7 +556,7 @@ export function Settings() {
 
             <div className="flex justify-end">
               <Button
-                className="bg-primary hover:bg-primary/90"
+                className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
                 disabled={saving === "ai"}
                 onClick={() =>
                   saveSection("ai", [
@@ -580,7 +580,7 @@ export function Settings() {
 
         {/* Billing */}
         <TabsContent value="billing">
-          <Card className="p-6 space-y-6">
+          <Card className="p-4 space-y-6 sm:p-6">
             <h3 className="text-lg font-semibold">Facturation</h3>
             <p className="text-sm text-muted-foreground">
               Historique des factures enregistrées dans la plateforme.
@@ -591,7 +591,7 @@ export function Settings() {
               <div className="space-y-3">
                 {billingInvoices.length > 0 ? (
                   billingInvoices.map((invoice) => (
-                    <div key={invoice.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
+                    <div key={invoice.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3 bg-muted/30 rounded-lg">
                       <div>
                         <p className="font-medium">{invoice.id}</p>
                         <p className="text-sm text-muted-foreground">{invoice.date}</p>
@@ -609,14 +609,14 @@ export function Settings() {
 
         {/* Notifications */}
         <TabsContent value="notifications">
-          <Card className="p-6 space-y-6">
+          <Card className="p-4 space-y-6 sm:p-6">
             <h3 className="text-lg font-semibold">Préférences de Notifications</h3>
 
             <div className="space-y-6">
               <div>
                 <h4 className="font-medium mb-4">Notifications Email</h4>
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">Nouveaux devis</p>
                       <p className="text-sm text-muted-foreground">Recevoir un email pour chaque nouveau devis</p>
@@ -634,7 +634,7 @@ export function Settings() {
               <div>
                 <h4 className="font-medium mb-4">Notifications IA</h4>
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">Documents générés</p>
                       <p className="text-sm text-muted-foreground">Notification après chaque génération IA</p>
@@ -644,7 +644,7 @@ export function Settings() {
                       onCheckedChange={(v) => setBoolField("notificationsDocuments", v)}
                     />
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">Confiance basse</p>
                       <p className="text-sm text-muted-foreground">Alerte si le score de confiance est faible</p>
@@ -662,7 +662,7 @@ export function Settings() {
               <div>
                 <h4 className="font-medium mb-4">Rapports</h4>
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">Rapport hebdomadaire</p>
                       <p className="text-sm text-muted-foreground">Résumé d'activité chaque lundi</p>
@@ -672,7 +672,7 @@ export function Settings() {
                       onCheckedChange={(v) => setBoolField("notificationsWeeklyReport", v)}
                     />
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">Rapport mensuel</p>
                       <p className="text-sm text-muted-foreground">Bilan financier chaque mois</p>
@@ -688,7 +688,7 @@ export function Settings() {
 
             <div className="flex justify-end">
               <Button
-                className="bg-primary hover:bg-primary/90"
+                className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
                 disabled={saving === "notifications"}
                 onClick={() =>
                   saveSection("notifications", [

@@ -128,18 +128,19 @@
     @apply border-border outline-ring/50;
   }
 
+  html {
+    font-size: var(--font-size);
+    overflow-x: hidden;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground overflow-x-hidden;
   }
 
   /**
   * Default typography styles for HTML elements (h1-h4, p, label, button, input).
   * These are in @layer base, so Tailwind utility classes (like text-sm, text-lg) automatically override them.
   */
-
-  html {
-    font-size: var(--font-size);
-  }
 
   h1 {
     font-size: var(--text-2xl);
@@ -234,7 +235,8 @@
   }
 
   .erp-doc-preview-shell {
-    @apply overflow-x-auto rounded-lg border border-border bg-muted/50 p-4;
+    @apply max-w-full overflow-x-auto rounded-lg border border-border bg-muted/50 p-2 sm:p-4;
+    -webkit-overflow-scrolling: touch;
   }
 
   .dark .erp-doc-preview-shell {
@@ -257,5 +259,35 @@
 
   .erp-table-head-cell {
     @apply px-4 py-3 text-xs font-semibold uppercase tracking-wide;
+  }
+
+  .erp-page {
+    @apply max-w-full space-y-4 overflow-x-hidden p-4 sm:space-y-5 sm:p-5 lg:p-6;
+  }
+
+  .erp-page-header {
+    @apply flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  .erp-table-scroll {
+    @apply -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .erp-tabs-scroll {
+    @apply w-full max-w-full overflow-x-auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .erp-tabs-scroll [data-slot="tabs-list"] {
+    @apply inline-flex min-w-max;
+  }
+
+  .erp-setting-row {
+    @apply flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  .erp-setting-row > div:first-child {
+    @apply min-w-0 flex-1;
   }
 }

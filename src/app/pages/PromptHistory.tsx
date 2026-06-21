@@ -37,6 +37,7 @@ import {
 import { fetchAIHistory, fetchAIHistoryStats, exportAIHistory, deleteAIHistorySession, clearAIHistory } from "@/services/aiService";
 import type { AISession, AIHistoryStats, AISessionStatus } from "@/types/ai";
 import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
+import { MobileRecordCard } from "../components/ui/mobile-record-card";
 
 const STATUS_VARIANT: Record<
   AISessionStatus,
@@ -225,8 +226,8 @@ export function PromptHistory() {
   };
 
   return (
-    <div className="space-y-5 p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="erp-page">
+      <div className="erp-page-header">
         <div>
           <p className="text-sm text-muted-foreground">
             {loading
@@ -234,12 +235,12 @@ export function PromptHistory() {
               : `${sessions.length} prompt(s) enregistré(s)`}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => navigate("/ai-magic")}>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <Button variant="outline" className="w-full sm:w-auto" onClick={() => navigate("/ai-magic")}>
             <Sparkles className="mr-2 h-4 w-4" />
             Nouvelle saisie
           </Button>
-          <Button variant="outline" onClick={() => void handleExport()} disabled={exporting || loading}>
+          <Button variant="outline" className="w-full sm:w-auto" onClick={() => void handleExport()} disabled={exporting || loading}>
             {exporting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
@@ -250,7 +251,7 @@ export function PromptHistory() {
           {sessions.length > 0 && (
             <Button
               variant="outline"
-              className="text-destructive hover:text-destructive"
+              className="w-full text-destructive hover:text-destructive sm:w-auto"
               onClick={() => setClearAllOpen(true)}
               disabled={loading}
             >
@@ -290,7 +291,7 @@ export function PromptHistory() {
             />
           </div>
           <select
-            className="h-10 rounded-md border border-input bg-input-background px-3 text-sm"
+            className="h-10 w-full rounded-md border border-input bg-input-background px-3 text-sm sm:w-auto"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as AISessionStatus | "all")}
           >
@@ -301,7 +302,7 @@ export function PromptHistory() {
             <option value="Échec">Échec</option>
           </select>
           <select
-            className="h-10 rounded-md border border-input bg-input-background px-3 text-sm"
+            className="h-10 w-full rounded-md border border-input bg-input-background px-3 text-sm sm:w-auto"
             value={docTypeFilter}
             onChange={(e) =>
               setDocTypeFilter(e.target.value as "all" | "Devis" | "Facture" | "Bon de Livraison")
@@ -335,6 +336,8 @@ export function PromptHistory() {
             )}
           </div>
         ) : (
+          <>
+          <div className="erp-table-scroll hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-muted/40">
@@ -400,6 +403,49 @@ export function PromptHistory() {
               ))}
             </TableBody>
           </Table>
+          </div>
+          <div className="space-y-3 p-4 md:hidden">
+            {filtered.map((session) => (
+              <MobileRecordCard key={session.id} onClick={() => setSelected(session)}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">{session.timestamp}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="erp-touch-target h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label="Supprimer cette entrée"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSessionToDelete(session);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                <p className="mt-2 line-clamp-3 text-sm font-medium">{session.prompt}</p>
+                {session.extractedData?.client ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{session.extractedData.client}</p>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Badge variant={STATUS_VARIANT[session.status] ?? "outline"}>{session.status}</Badge>
+                  <Badge variant="outline" className="gap-1">
+                    <SourceIcon session={session} />
+                    {sourceLabel(session)}
+                  </Badge>
+                </div>
+                {(session.documentsGenerated ?? []).length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {(session.documentsGenerated ?? []).map((doc) => (
+                      <Badge key={doc} variant="secondary" className="text-[10px]">
+                        {doc}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </MobileRecordCard>
+            ))}
+          </div>
+          </>
         )}
       </Card>
 

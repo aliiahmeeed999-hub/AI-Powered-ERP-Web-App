@@ -25,10 +25,8 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import type { Client } from "@/types/clients";
-import {
-  deleteClient,
-  fetchClients,
-} from "@/services/clientService";
+import { deleteClient, fetchClients } from "@/services/clientService";
+import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
 
 export function Clients() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -97,16 +95,17 @@ export function Clients() {
   };
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-end">
+    <div className="erp-page">
+      <div className="erp-page-header">
+        <div className="min-w-0" />
         <Button
-          className="bg-primary hover:bg-primary/90"
+          className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
           onClick={() => {
             setEditTarget(null);
             setDialogOpen(true);
           }}
         >
-          <Plus className="w-5 h-5 mr-2" />
+          <Plus className="mr-2 h-5 w-5" />
           Nouveau Client
         </Button>
       </div>
@@ -141,6 +140,8 @@ export function Clients() {
             Aucun client trouvé
           </div>
         ) : (
+          <>
+            <div className="erp-table-scroll hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -175,6 +176,31 @@ export function Clients() {
               ))}
             </TableBody>
           </Table>
+            </div>
+            <div className="space-y-3 p-4 md:hidden">
+              {clients.map((client) => (
+                <MobileRecordCard key={client.id}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{client.name}</p>
+                      <p className="text-sm text-muted-foreground">{client.company}</p>
+                    </div>
+                    <ClientRowActions
+                      label={`Actions pour ${client.name}`}
+                      onEdit={() => openEdit(client)}
+                      onDelete={() => setDeleteTarget(client)}
+                    />
+                  </div>
+                  <div className="mt-3 space-y-2 border-t border-border pt-3">
+                    <MobileRecordRow label="Téléphone" value={client.phone || "—"} />
+                    <MobileRecordRow label="Email" value={client.email || "—"} />
+                    <MobileRecordRow label="Ville" value={client.city || "—"} />
+                    <MobileRecordRow label="CA" value={client.revenue} />
+                  </div>
+                </MobileRecordCard>
+              ))}
+            </div>
+          </>
         )}
       </Card>
 

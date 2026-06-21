@@ -301,7 +301,7 @@ export function Login() {
 
 
 
-            <div className="flex items-end justify-between gap-4 pt-6">
+            <div className="flex flex-col-reverse gap-4 pt-6 sm:flex-row sm:items-end sm:justify-between">
 
               <button
 
@@ -309,7 +309,7 @@ export function Login() {
 
                 onClick={() => setIsRegister(!isRegister)}
 
-                className="text-sm text-muted-foreground transition hover:text-primary"
+                className="text-center text-sm text-muted-foreground transition hover:text-primary sm:text-left"
 
               >
 
@@ -325,7 +325,7 @@ export function Login() {
 
                 disabled={loading}
 
-                className="inline-flex h-11 min-w-[130px] items-center justify-center rounded-full bg-gradient-to-r from-[#2DD4BF] to-[#14B8A6] px-8 text-sm font-semibold uppercase tracking-wide text-white shadow-[0_8px_24px_rgba(20,184,166,0.35)] transition hover:shadow-[0_12px_28px_rgba(20,184,166,0.45)] hover:brightness-105 disabled:opacity-70"
+                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-gradient-to-r from-[#2DD4BF] to-[#14B8A6] px-8 text-sm font-semibold uppercase tracking-wide text-white shadow-[0_8px_24px_rgba(20,184,166,0.35)] transition hover:shadow-[0_12px_28px_rgba(20,184,166,0.45)] hover:brightness-105 disabled:opacity-70 sm:w-auto sm:min-w-[130px]"
 
               >
 

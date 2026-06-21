@@ -36,6 +36,7 @@ import {
   deleteDeliveryNote,
 } from "@/services/documentService";
 import type { DeliveryNote } from "@/types/documents";
+import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
 
 function buildDeliveryHistory(note: DeliveryNote) {
   return [
@@ -181,14 +182,14 @@ export function DeliveryNotes() {
   }
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-end gap-3">
-        <Button variant="outline" onClick={() => setHistoryOpen(true)}>
-          <History className="w-5 h-5 mr-2" />
+    <div className="erp-page">
+      <div className="erp-page-header flex-wrap gap-2">
+        <Button variant="outline" className="w-full sm:w-auto" onClick={() => setHistoryOpen(true)}>
+          <History className="mr-2 h-5 w-5" />
           Résumé du bon
         </Button>
-        <Button className="bg-primary hover:bg-primary/90" onClick={() => setCreateOpen(true)}>
-          <Plus className="w-5 h-5 mr-2" />
+        <Button className="w-full bg-primary hover:bg-primary/90 sm:w-auto" onClick={() => setCreateOpen(true)}>
+          <Plus className="mr-2 h-5 w-5" />
           Nouveau Bon
         </Button>
       </div>
@@ -253,6 +254,7 @@ export function DeliveryNotes() {
       </Card>
 
       <Card>
+        <div className="erp-table-scroll hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -289,7 +291,7 @@ export function DeliveryNotes() {
                 <TableCell>{note.driver}</TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1">
-                    <MapPin className="w-4 h-4 text-muted-foreground" />
+                    <MapPin className="w-4 h-4 text-muted-foreground shrink-0" />
                     <span className="text-sm">{note.address}</span>
                   </div>
                 </TableCell>
@@ -297,6 +299,27 @@ export function DeliveryNotes() {
             ))}
           </TableBody>
         </Table>
+        </div>
+        <div className="space-y-3 p-4 md:hidden">
+          {filteredNotes.map((note) => (
+            <MobileRecordCard
+              key={note.id}
+              selected={selectedNoteId === note.id}
+              onClick={() => handleSelectNote(note.id)}
+            >
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4 text-primary" />
+                <span className="font-semibold">{note.id}</span>
+              </div>
+              <div className="mt-3 space-y-2">
+                <MobileRecordRow label="Client" value={note.client} />
+                <MobileRecordRow label="Date" value={note.date} />
+                <MobileRecordRow label="Chauffeur" value={note.driver} />
+                <MobileRecordRow label="Adresse" value={note.address} />
+              </div>
+            </MobileRecordCard>
+          ))}
+        </div>
       </Card>
 
       {previewLoading ? (

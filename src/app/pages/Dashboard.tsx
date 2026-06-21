@@ -120,7 +120,7 @@ export function Dashboard() {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center px-8 pb-8 pt-4 bg-background">
+      <div className="flex h-64 items-center justify-center erp-page">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
@@ -128,17 +128,17 @@ export function Dashboard() {
 
   if (!data) {
     return (
-      <div className="flex h-64 items-center justify-center px-8 pb-8 pt-4 text-sm text-muted-foreground">
+      <div className="flex h-64 items-center justify-center erp-page text-sm text-muted-foreground">
         Impossible de charger le tableau de bord
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 px-8 pb-8 pt-4 bg-background text-foreground">
+    <div className="erp-page bg-background text-foreground">
       <div>
-        <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Vue d&apos;ensemble</p>
-        <h1 className="mt-2 text-2xl font-semibold">Tableau de bord</h1>
+        <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground sm:text-sm">Vue d&apos;ensemble</p>
+        <h1 className="mt-2 text-xl font-semibold sm:text-2xl">Tableau de bord</h1>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -153,7 +153,7 @@ export function Dashboard() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-sm text-muted-foreground">{card.label}</p>
-                  <p className="mt-2 text-3xl font-semibold">{card.value}</p>
+                  <p className="mt-2 text-2xl font-semibold sm:text-3xl">{card.value}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{card.sub}</p>
                 </div>
                 <div
@@ -169,7 +169,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
             Répartition des documents
           </p>
@@ -212,7 +212,7 @@ export function Dashboard() {
           </div>
         </Card>
 
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
             Top clients (CA)
           </p>
@@ -242,7 +242,7 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
             Dernières factures (montant TTC)
           </p>
@@ -284,7 +284,7 @@ export function Dashboard() {
           </div>
         </Card>
 
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
             Saisie Magique IA
           </p>
@@ -313,7 +313,7 @@ export function Dashboard() {
         </Card>
       </div>
 
-      <Card className="p-6">
+      <Card className="p-4 sm:p-6">
         <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
           Activité récente
         </p>

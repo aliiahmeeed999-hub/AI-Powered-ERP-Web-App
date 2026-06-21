@@ -477,7 +477,7 @@ export function AIMagicInput() {
   const result = confirmResult;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="erp-page space-y-6">
       {aiDisabled && (
         <Card className="erp-alert-warning p-4">
           <div className="flex items-start gap-2">
@@ -507,11 +507,11 @@ export function AIMagicInput() {
         </Card>
       )}
 
-      <Card className="rounded-[28px] border border-border bg-card p-6 shadow-sm">
+      <Card className="rounded-[28px] border border-border bg-card p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Chatbot IA</p>
-            <h1 className="mt-3 text-3xl font-semibold text-foreground">Saisie Magique IA</h1>
+            <h1 className="mt-3 text-2xl font-semibold text-foreground sm:text-3xl">Saisie Magique IA</h1>
             <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
               Conversation multi-tours : l&apos;assistant pose des questions, propose des correspondances
               clients/produits, puis demande confirmation avant de créer vos documents.
@@ -636,7 +636,7 @@ export function AIMagicInput() {
           </div>
         )}
 
-        <div className="mt-6 flex max-h-[420px] min-h-[280px] flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-muted/20 p-4">
+        <div className="mt-6 flex max-h-[min(50vh,420px)] min-h-[220px] flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-muted/20 p-3 sm:min-h-[280px] sm:p-4">
           {messages.map((msg, index) => (
             <ChatBubble key={`${msg.timestamp}-${index}`} message={msg} />
           ))}
@@ -696,10 +696,10 @@ export function AIMagicInput() {
         </div>
 
         {inputMode === "text" && (
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <Textarea
               placeholder="Exemple : Crée un devis et une facture pour InfoJob — maintenance climatisation — 1 800 MAD HT"
-              className="min-h-[80px] flex-1 border-border bg-muted/30 text-sm"
+              className="min-h-[80px] w-full flex-1 border-border bg-muted/30 text-sm"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               disabled={busy || isRecording || aiDisabled}
@@ -712,7 +712,7 @@ export function AIMagicInput() {
             />
             <Button
               size="lg"
-              className="h-auto rounded-2xl bg-[#6366F1] px-4 hover:bg-[#4F46E5]"
+              className="h-11 w-full shrink-0 rounded-2xl bg-[#6366F1] px-4 hover:bg-[#4F46E5] sm:h-auto sm:w-auto sm:self-end"
               onClick={() => void handleSendMessage(chatInput)}
               disabled={busy || isRecording || aiDisabled || !chatInput.trim()}
             >

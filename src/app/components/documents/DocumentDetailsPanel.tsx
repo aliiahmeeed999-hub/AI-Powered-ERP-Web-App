@@ -158,12 +158,12 @@ export function DocumentDetailsPanel({
   };
 
   return (
-    <Card className="p-6">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <Card className="p-4 sm:p-6">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="text-lg font-semibold">Informations du document</h3>
         <Button
           size="sm"
-          className="bg-primary hover:bg-primary/90"
+          className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
           disabled={saving}
           onClick={() => void handleSave()}
         >

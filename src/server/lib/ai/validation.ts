@@ -66,6 +66,22 @@ export function computeJobAmountHT(job: BusinessJob): number | null {
   return job.amountHT;
 }
 
+function jobDedupeKey(job: BusinessJob): string {
+  const client = normalizeJobClient(job.client).toLowerCase();
+  const service = job.service.trim().toLowerCase();
+  const amount = computeJobAmountHT(job) ?? 0;
+  return `${client}|${service}|${amount}`;
+}
+
+export function dedupeJobs(jobs: BusinessJob[]): BusinessJob[] {
+  const seen = new Map<string, BusinessJob>();
+  for (const job of jobs) {
+    const key = jobDedupeKey(job);
+    if (!seen.has(key)) seen.set(key, job);
+  }
+  return [...seen.values()];
+}
+
 function normalizeLineItem(item: BusinessLineItem): BusinessLineItem {
   return {
     product: (item.product ?? "").trim(),
@@ -107,7 +123,7 @@ function normalizeDocuments(documents: string[]): string[] {
 
 export function normalizeDraft(draft: BusinessExtraction): BusinessExtraction {
   return {
-    jobs: (draft.jobs ?? []).map(normalizeJob),
+    jobs: dedupeJobs((draft.jobs ?? []).map(normalizeJob)),
     vatRate: draft.vatRate ?? 0.2,
     documentsToCreate: normalizeDocuments(draft.documentsToCreate ?? []),
     confidence: Math.max(0, Math.min(100, draft.confidence ?? 70)),

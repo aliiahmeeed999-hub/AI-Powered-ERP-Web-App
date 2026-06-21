@@ -55,16 +55,16 @@ export function DocumentViewDialog({
 }: DocumentViewDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+      <DialogContent className="flex max-h-[92vh] w-[calc(100%-1rem)] max-w-6xl flex-col overflow-hidden p-4 sm:p-6">
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="text-base sm:text-lg">{title}</DialogTitle>
         </DialogHeader>
         {loading ? (
           <div className="flex justify-center py-16">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
         ) : data ? (
-          <div className="space-y-6">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden pr-1">
             <DocumentPreviewPanel title="" data={data} hideTitle />
             {editable?.document ? (
               <DocumentDetailsPanel

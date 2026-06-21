@@ -1,5 +1,5 @@
 import type { BusinessExtraction, BusinessJob, BusinessLineItem } from "../openai.js";
-import { computeJobAmountHT, isPlaceholderClient, normalizeJobClient } from "./validation.js";
+import { computeJobAmountHT, dedupeJobs, isPlaceholderClient, normalizeJobClient } from "./validation.js";
 
 function mergeLineItems(
   existing: BusinessLineItem[] | undefined,
@@ -47,18 +47,20 @@ export function mergeExtractionDraft(
   incoming: BusinessExtraction,
 ): BusinessExtraction {
   if (!existing?.jobs?.length) {
-    return incoming;
+    return { ...incoming, jobs: dedupeJobs(incoming.jobs) };
   }
 
+  const incomingJobs = dedupeJobs(incoming.jobs);
+
   const jobs: BusinessJob[] = [];
-  const maxLen = Math.max(existing.jobs.length, incoming.jobs.length);
+  const maxLen = Math.max(existing.jobs.length, incomingJobs.length);
 
   for (let i = 0; i < maxLen; i++) {
-    jobs.push(mergeJob(existing.jobs[i], incoming.jobs[i] ?? incoming.jobs[0]));
+    jobs.push(mergeJob(existing.jobs[i], incomingJobs[i] ?? incomingJobs[0]));
   }
 
   return {
-    jobs,
+    jobs: dedupeJobs(jobs),
     vatRate: incoming.vatRate ?? existing.vatRate,
     documentsToCreate:
       incoming.documentsToCreate.length > 0

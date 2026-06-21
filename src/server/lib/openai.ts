@@ -3,6 +3,7 @@ import { env } from "../config/env.js";
 import { AppError } from "./errors.js";
 import { logOpenAICall } from "./ai/openaiTelemetry.js";
 import type { ChatIntent, WorkflowState } from "./ai/chatTypes.js";
+import { inferDocumentsFromMessage } from "./ai/documentTypes.js";
 
 const LINE_ITEM_SCHEMA = {
   type: "object",
@@ -137,24 +138,9 @@ export function formatJobAmountTTC(amountHT: number | null, vatRate = 0.2): stri
 }
 
 function inferDocumentsFromPrompt(prompt: string): string[] {
-  const lower = prompt.toLowerCase();
-  const types = new Set<string>();
-
-  if (lower.includes("devis")) types.add("quote");
-  if (lower.includes("livraison") || lower.includes("bon de livraison")) types.add("delivery_note");
-  if (lower.includes("facture")) types.add("invoice");
-
-  if (
-    lower.includes("chaque client") ||
-    lower.includes("tous") ||
-    lower.includes("tout") ||
-    lower.includes("complet") ||
-    (types.has("quote") && types.has("invoice"))
-  ) {
-    return ["quote", "delivery_note", "invoice"];
-  }
-
-  return types.size > 0 ? [...types] : ["quote", "delivery_note", "invoice"];
+  const fromMessage = inferDocumentsFromMessage(prompt);
+  if (fromMessage.length > 0) return fromMessage;
+  return ["quote", "delivery_note", "invoice"];
 }
 
 function requireOpenAI(): OpenAI {

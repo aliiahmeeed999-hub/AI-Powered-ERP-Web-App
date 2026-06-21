@@ -113,10 +113,10 @@ function NavIcon({ item, isActive }: { item: NavItem; isActive: boolean }) {
   );
 }
 
-function AIMagicFeatureLink() {
+function AIMagicFeatureLink({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="space-y-2 px-5 pb-4">
-      <NavLink to="/ai-magic" className="block outline-none">
+      <NavLink to="/ai-magic" className="block outline-none" onClick={onNavigate}>
         {({ isActive }) => (
           <div className="group relative py-2">
             <div
@@ -162,6 +162,7 @@ function AIMagicFeatureLink() {
       </NavLink>
       <NavLink
         to="/ai-history"
+        onClick={onNavigate}
         className={({ isActive }) =>
           `flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
             isActive
@@ -177,17 +178,17 @@ function AIMagicFeatureLink() {
   );
 }
 
-export function Sidebar() {
+export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <aside className="sticky top-0 flex h-screen w-[240px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] print:hidden">
+    <>
       <div className="shrink-0 px-5 pt-6 pb-2">
-        <NavLink to="/" className="mb-5 block transition-opacity hover:opacity-90">
+        <NavLink to="/" className="mb-5 block transition-opacity hover:opacity-90" onClick={onNavigate}>
           <BrandLogo size="md" className="w-full" />
         </NavLink>
       </div>
 
       <div className="shrink-0">
-        <AIMagicFeatureLink />
+        <AIMagicFeatureLink onNavigate={onNavigate} />
       </div>
 
       <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-5 pb-6 pt-1">
@@ -199,8 +200,9 @@ export function Sidebar() {
             key={item.name}
             to={item.href}
             end={item.href === "/"}
+            onClick={onNavigate}
             className={({ isActive }) =>
-              `group flex h-[52px] items-center gap-3.5 rounded-[16px] px-3 text-sm font-medium transition-all duration-200 ${
+              `group flex min-h-[52px] items-center gap-3.5 rounded-[16px] px-3 text-sm font-medium transition-all duration-200 ${
                 isActive
                   ? "bg-[#EEF0FF] text-[#1E3A8A] shadow-[inset_3px_0_0_0_var(--nav-accent)] dark:bg-indigo-950/40 dark:text-indigo-200"
                   : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -219,6 +221,14 @@ export function Sidebar() {
           </NavLink>
         ))}
       </nav>
+    </>
+  );
+}
+
+export function Sidebar() {
+  return (
+    <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] md:flex print:hidden">
+      <SidebarNav />
     </aside>
   );
 }

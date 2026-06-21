@@ -32,7 +32,7 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { ClientRowActions } from "../components/clients/ClientRowActions";
-import type { Product } from "@/types/products";
+import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
 import {
   createProduct,
   deleteProduct,
@@ -180,7 +180,7 @@ export function Products() {
   };
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="erp-page">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm text-muted-foreground">
@@ -251,7 +251,8 @@ export function Products() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="erp-table-scroll hidden md:block">
             <Table className="min-w-[720px]">
               <TableHeader>
                 <TableRow className="hover:bg-muted/40">
@@ -291,7 +292,34 @@ export function Products() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+            </div>
+            <div className="space-y-3 p-4 md:hidden">
+              {products.map((product) => (
+                <MobileRecordCard key={product.id}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                        <Package className="h-5 w-5 text-primary" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-semibold">{product.name}</p>
+                        <Badge variant="outline" className="mt-1">{product.category}</Badge>
+                      </div>
+                    </div>
+                    <ClientRowActions
+                      label={`Actions pour ${product.name}`}
+                      onEdit={() => openEdit(product)}
+                      onDelete={() => setDeleteTarget(product)}
+                    />
+                  </div>
+                  {product.description ? (
+                    <p className="mt-2 text-sm text-muted-foreground line-clamp-3">{product.description}</p>
+                  ) : null}
+                  <MobileRecordRow label="Prix HT" value={product.price} className="mt-3 border-t border-border pt-3" />
+                </MobileRecordCard>
+              ))}
+            </div>
+          </>
         )}
       </Card>
 

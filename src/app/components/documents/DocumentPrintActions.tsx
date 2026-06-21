@@ -56,9 +56,10 @@ export function DocumentPrintActions({
   };
 
   return (
-    <div className="print-hidden flex flex-wrap justify-center gap-3 pt-4">
+    <div className="print-hidden flex flex-col gap-2 pt-4 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-3">
       <Button
         variant="outline"
+        className="w-full min-h-11 sm:w-auto"
         disabled={downloadDisabled || downloadingPdf || !onDownloadPdf}
         onClick={() => void handleDownloadPdf()}
       >
@@ -71,6 +72,7 @@ export function DocumentPrintActions({
       </Button>
       <Button
         variant="outline"
+        className="w-full min-h-11 sm:w-auto"
         disabled={downloadDisabled || downloadingExcel || !onDownloadExcel}
         onClick={() => void handleDownloadExcel()}
       >
@@ -81,7 +83,7 @@ export function DocumentPrintActions({
         )}
         {downloadingExcel ? "Export..." : "Télécharger Excel"}
       </Button>
-      <Button className="bg-[#4A86E8] hover:bg-[#4A86E8]/90" onClick={handlePrint}>
+      <Button className="w-full min-h-11 bg-[#4A86E8] hover:bg-[#4A86E8]/90 sm:w-auto" onClick={handlePrint}>
         <Printer className="mr-2 h-4 w-4" />
         Imprimer
       </Button>

@@ -94,9 +94,9 @@ export function Profile() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
+    <div className="erp-page mx-auto max-w-3xl">
       <Card className="overflow-hidden rounded-[28px] border border-border bg-card shadow-sm">
-        <div className="bg-gradient-to-br from-[#635BFF]/10 via-[#FAFBFF] to-[#30D5E0]/10 px-8 py-8">
+        <div className="bg-gradient-to-br from-[#635BFF]/10 via-[#FAFBFF] to-[#30D5E0]/10 px-4 py-6 sm:px-8 sm:py-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[#635BFF] text-2xl font-semibold text-white shadow-lg shadow-[#635BFF]/25">
               {userInitial}
@@ -118,7 +118,7 @@ export function Profile() {
           </div>
         </div>
 
-        <div className="grid gap-6 px-8 py-8 sm:grid-cols-2">
+        <div className="grid gap-4 px-4 py-6 sm:grid-cols-2 sm:gap-6 sm:px-8 sm:py-8">
           <div className="flex items-center gap-3 rounded-[18px] bg-background px-4 py-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-card text-[#635BFF] shadow-sm">
               <Mail className="h-4 w-4" />
@@ -140,7 +140,7 @@ export function Profile() {
         </div>
       </Card>
 
-      <Card className="rounded-[28px] border border-border bg-card p-8 shadow-sm">
+      <Card className="rounded-[28px] border border-border bg-card p-4 shadow-sm sm:p-8">
         <h2 className="text-lg font-semibold text-foreground">Informations personnelles</h2>
         <p className="mt-1 text-sm text-muted-foreground">Modifiez votre nom affiché sur la plateforme.</p>
         <form onSubmit={handleSaveName} className="mt-6 space-y-4">
@@ -156,14 +156,14 @@ export function Profile() {
           <Button
             type="submit"
             disabled={savingName}
-            className="rounded-[14px] bg-[#635BFF] hover:bg-[#635BFF]/90"
+            className="w-full rounded-[14px] bg-[#635BFF] hover:bg-[#635BFF]/90 sm:w-auto"
           >
             {savingName ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enregistrer"}
           </Button>
         </form>
       </Card>
 
-      <Card className="rounded-[28px] border border-border bg-card p-8 shadow-sm">
+      <Card className="rounded-[28px] border border-border bg-card p-4 shadow-sm sm:p-8">
         <h2 className="text-lg font-semibold text-foreground">Sécurité</h2>
         <p className="mt-1 text-sm text-muted-foreground">Changez votre mot de passe de connexion.</p>
         <form onSubmit={handleChangePassword} className="mt-6 space-y-4">
@@ -203,14 +203,14 @@ export function Profile() {
             type="submit"
             variant="outline"
             disabled={savingPassword}
-            className="rounded-[14px] border-border"
+            className="w-full rounded-[14px] border-border sm:w-auto"
           >
             {savingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : "Changer le mot de passe"}
           </Button>
         </form>
       </Card>
 
-      <Card className="erp-danger-zone">
+      <Card className="erp-danger-zone p-4 sm:p-8">
         <h2 className="text-lg font-semibold text-foreground">Session</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Déconnectez-vous de votre compte sur cet appareil.
@@ -220,7 +220,7 @@ export function Profile() {
           type="button"
           variant="destructive"
           onClick={logout}
-          className="rounded-[14px] gap-2"
+          className="w-full rounded-[14px] gap-2 sm:w-auto"
         >
           <LogOut className="h-4 w-4" />
           Déconnexion

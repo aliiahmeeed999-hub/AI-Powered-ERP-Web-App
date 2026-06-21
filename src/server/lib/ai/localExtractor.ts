@@ -1,25 +1,11 @@
 import type { BusinessExtraction, BusinessJob } from "../openai.js";
 import { inferCategoryFromService } from "../products/inferCategory.js";
+import { inferDocumentsFromMessage } from "./documentTypes.js";
 
 function inferDocumentsFromPrompt(prompt: string): string[] {
-  const lower = prompt.toLowerCase();
-  const types = new Set<string>();
-
-  if (lower.includes("devis")) types.add("quote");
-  if (lower.includes("livraison") || lower.includes("bon de livraison")) types.add("delivery_note");
-  if (lower.includes("facture")) types.add("invoice");
-
-  if (
-    lower.includes("chaque client") ||
-    lower.includes("tous") ||
-    lower.includes("tout") ||
-    lower.includes("complet") ||
-    (types.has("quote") && types.has("invoice"))
-  ) {
-    return ["quote", "delivery_note", "invoice"];
-  }
-
-  return types.size > 0 ? [...types] : ["quote", "delivery_note", "invoice"];
+  const fromMessage = inferDocumentsFromMessage(prompt);
+  if (fromMessage.length > 0) return fromMessage;
+  return ["quote", "delivery_note", "invoice"];
 }
 
 function parseAmountValue(raw: string): number | null {
