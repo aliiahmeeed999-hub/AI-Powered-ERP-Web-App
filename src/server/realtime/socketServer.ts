@@ -63,6 +63,11 @@ export function emitNotification(
   }
 }
 
+export function emitDashboardRefresh(organizationId: string): void {
+  if (!io) return;
+  io.to(`org:${organizationId}`).emit(REALTIME_EVENTS.DASHBOARD_REFRESH, { at: new Date().toISOString() });
+}
+
 export function getSocketServer(): Server | null {
   return io;
 }

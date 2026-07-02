@@ -35,6 +35,11 @@ async function main() {
     }),
   ]);
 
+  await prisma.documentCounter.updateMany({
+    where: { organizationId: orgId, prefix: "DEV" },
+    data: { value: 224 },
+  });
+
   console.log("Base nettoyée pour la démo.");
   console.log("- Supprimé : clients, produits, devis, bons de livraison, factures, commandes");
   console.log("- Supprimé : sessions IA, notifications, historique d'activité, emails envoyés");

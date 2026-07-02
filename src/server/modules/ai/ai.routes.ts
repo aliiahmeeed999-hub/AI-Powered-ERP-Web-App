@@ -52,6 +52,7 @@ import { getClient } from "../clients/client.service.js";
 
 import * as aiService from "./ai.service.js";
 import * as conversationService from "./ai.conversation.service.js";
+import * as patchService from "./ai.patch.service.js";
 
 
 
@@ -95,6 +96,48 @@ const chatTurnSchema = z.object({
 
 const chatConfirmSchema = z.object({
   stateId: z.string().min(1, "stateId requis"),
+});
+
+const patchSchema = z.object({
+  stateId: z.string().min(1),
+  pendingDocument: z.object({
+    type: z.enum(["devis", "bl", "facture"]),
+    clientName: z.string(),
+    clientId: z.string().nullable(),
+    items: z.array(
+      z.object({
+        description: z.string(),
+        quantity: z.number(),
+        unitPrice: z.number(),
+      }),
+    ),
+    tva: z.number().optional(),
+    totalHT: z.number(),
+    totalTTC: z.number(),
+    date: z.string(),
+    notes: z.string().optional(),
+    clientNotFound: z.boolean().optional(),
+    documentsToCreate: z.array(z.string()).optional(),
+  }),
+  field: z.enum([
+    "client",
+    "item.description",
+    "item.quantity",
+    "item.unitPrice",
+    "item.add",
+    "item.remove",
+    "tva",
+    "date",
+    "notes",
+    "reset",
+  ]),
+  value: z.union([z.string(), z.number()]).optional(),
+  index: z.number().int().min(0).optional(),
+});
+
+const createFromPendingSchema = z.object({
+  stateId: z.string().min(1),
+  pendingDocument: patchSchema.shape.pendingDocument,
 });
 
 function applySelectedClient(
@@ -733,6 +776,34 @@ router.post(
   asyncHandler(async (req, res) => {
     const orgId = requireOrganizationId(req.user!.organizationId);
     res.json(await conversationService.resetChatConversation(orgId, req.user!.id));
+  }),
+);
+
+router.post(
+  "/patch",
+  authorize(PERMISSIONS.AI_USE),
+  validateBody(patchSchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const result = await patchService.patchPendingDocument(orgId, req.user!.id, req.body);
+    res.json(result);
+  }),
+);
+
+router.post(
+  "/create",
+  authorize(PERMISSIONS.AI_USE),
+  validateBody(createFromPendingSchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const aiSettings = await requireAIEnabled(orgId);
+    const result = await patchService.createFromPendingDocument(
+      orgId,
+      req.user!.id,
+      req.body,
+      aiSettings,
+    );
+    res.json(result);
   }),
 );
 

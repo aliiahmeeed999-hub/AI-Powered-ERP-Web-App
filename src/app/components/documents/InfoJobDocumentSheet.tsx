@@ -1,6 +1,6 @@
 import logoUrl from "@/assets/info-job-document-logo.png";
 import {
-  DOCUMENT_FOOTER_DEFAULT,
+  buildDocumentFooter,
   DOCUMENT_ISSUER_DEFAULTS,
   EMPTY_COMPANY,
   type CompanyProfile,
@@ -121,7 +121,7 @@ export function InfoJobDocumentSheet({ data, company = EMPTY_COMPANY, className 
   const issuerContact = DOCUMENT_ISSUER_DEFAULTS.contact;
   const issuerPhone = formatContactPhone(DOCUMENT_ISSUER_DEFAULTS.phone);
   const clientIce = displayValue(data.clientIce) || displayValue(company.defaultClientIce);
-  const footerText = company.footer?.trim() || DOCUMENT_FOOTER_DEFAULT;
+  const footerText = buildDocumentFooter(company);
 
   const closingLabel =
     data.type === "invoice"
@@ -134,67 +134,37 @@ export function InfoJobDocumentSheet({ data, company = EMPTY_COMPANY, className 
     <article
       className={`info-job-document${isDeliveryNote ? " info-job-document--delivery" : ""} ${className}`.trim()}
     >
-      {isDeliveryNote ? (
-        <div className="info-job-document__delivery-top">
-          <header className="info-job-document__logo-wrap info-job-document__logo-wrap--left">
-            <img src={logoUrl} alt="INFO JOB SERVICE" className="info-job-document__logo" />
-          </header>
-          <div className="info-job-document__ref-box">
-            <p className="info-job-document__ref-title">{documentRef}</p>
-            <p>
-              {issuerCity}. LE: {documentDate}
-            </p>
-            <p>
-              <span className="info-job-document__issuer-name">{issuerContact}</span>
-            </p>
-            <p>
-              <span className="info-job-document__label">CONTACT.</span>{" "}
-              <span className="info-job-document__issuer-phone">{issuerPhone}</span>
-            </p>
-          </div>
-        </div>
-      ) : (
-        <header className="info-job-document__logo-wrap">
+      <div className="info-job-document__header-grid">
+        <div className="info-job-document__header-logo">
           <img src={logoUrl} alt="INFO JOB SERVICE" className="info-job-document__logo" />
-        </header>
-      )}
-
-      <section className="info-job-document__meta">
-        <div className="info-job-document__client">
-          <p>
-            <span className="info-job-document__label">CLIENT:</span>{" "}
-            <span className="info-job-document__underline">{data.client}</span>
-          </p>
-          {clientIce ? (
-            <p>
-              <span className="info-job-document__label">ICE:</span>{" "}
-              <span className="info-job-document__underline">{clientIce}</span>
-            </p>
-          ) : null}
         </div>
 
-        {!isDeliveryNote ? (
+        <div className="info-job-document__header-client">
+          <p>
+            CLIENT: {data.client}
+          </p>
+          {clientIce ? <p>ICE: {clientIce}</p> : null}
+        </div>
+
+        <div className="info-job-document__header-ref">
           <div className="info-job-document__ref-box">
             <p className="info-job-document__ref-title">{documentRef}</p>
-            <p>
-              {issuerCity}. LE: {documentDate}
+            <p className="info-job-document__ref-date">
+              {issuerCity}.&nbsp;&nbsp;LE: {documentDate}
             </p>
             {data.type === "invoice" && data.dueDate ? (
-              <p>
-                <span className="info-job-document__label">ÉCHÉANCE:</span>{" "}
-                {formatDocumentDate(data.dueDate)}
+              <p className="info-job-document__ref-date">
+                ÉCHÉANCE: {formatDocumentDate(data.dueDate)}
               </p>
             ) : null}
-            <p>
-              <span className="info-job-document__issuer-name">{issuerContact}</span>
-            </p>
-            <p>
-              <span className="info-job-document__label">CONTACT.</span>{" "}
+            <p className="info-job-document__issuer-name">{issuerContact}</p>
+            <p className="info-job-document__ref-contact">
+              <span className="info-job-document__ref-contact-label">CANTACT.</span>{" "}
               <span className="info-job-document__issuer-phone">{issuerPhone}</span>
             </p>
           </div>
-        ) : null}
-      </section>
+        </div>
+      </div>
 
       <table className="info-job-document__table">
         <thead>

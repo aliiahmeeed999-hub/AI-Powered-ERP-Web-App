@@ -31,6 +31,10 @@ import {
 import { generateConversationalResponse, type ChatCompletionMessage } from "../../lib/openai.js";
 import type { AISettings } from "../../lib/ai/aiSettings.js";
 import type { BusinessExtraction } from "../../lib/openai.js";
+import { detectConfirmationIntent, detectFullCancellation } from "../../lib/ai/detectConfirmationIntent.js";
+import { buildPendingDocumentForConversation } from "../../lib/ai/pendingDocument.js";
+import type { AIResponseAction, DocumentCreationPayload } from "../../types/aiDocumentFlow.js";
+import { emitDashboardRefresh } from "../../realtime/socketServer.js";
 import { getClient } from "../clients/client.service.js";
 import { createDocumentsFromExtraction } from "../documents/document.service.js";
 import * as aiService from "./ai.service.js";
@@ -100,6 +104,8 @@ export interface ChatTurnResult {
   totalDocuments?: number;
   clientCount?: number;
   productsSynced?: ChatConfirmResult["productsSynced"];
+  action?: AIResponseAction;
+  pendingDocument?: DocumentCreationPayload;
 }
 
 export interface ChatConfirmResult {
@@ -450,6 +456,38 @@ export async function processChatTurn(input: ChatTurnInput): Promise<ChatTurnRes
     "Chat intent classified",
   );
 
+  if (detectFullCancellation(latestUserMessage)) {
+    const assistantMessage =
+      "Très bien, demande annulée. N'hésitez pas à décrire un nouveau besoin quand vous voulez.";
+    messages.push({ role: "assistant", content: assistantMessage, timestamp: nowIso() });
+    const updated = await saveConversationTurn(conversation.id, {
+      messages,
+      step: "conversation",
+      workflowState: "idle",
+      currentIntent: null,
+      draftExtraction: null,
+      missingFields: [],
+      validationErrors: [],
+      selectedClientId: null,
+      selectedClientIds: {},
+      selectedProductIds: {},
+      clientMatches: {},
+      productMatches: {},
+      pendingDisambiguation: null,
+      sourceType: null,
+      sourceFileName: null,
+    });
+    return {
+      stateId: updated.id,
+      step: "conversation",
+      workflowState: "idle",
+      intent: "cancellation",
+      action: "reset",
+      assistantMessage,
+      messages: parseJsonArray<ChatMessage>(updated.messages),
+    };
+  }
+
   if (intent === "cancellation") {
     const conv = await generateConversationalResponse({
       intent,
@@ -491,6 +529,108 @@ export async function processChatTurn(input: ChatTurnInput): Promise<ChatTurnRes
       model: conv.model,
       fallbackReason: conv.fallback ? "Réponse de secours (OpenAI indisponible)" : undefined,
     };
+  }
+
+  if (
+    conversation.step === "confirm_summary" &&
+    input.message.trim() &&
+    !hasSelection
+  ) {
+    const draftForConfirm = parseDraft(conversation.draftExtraction);
+    const selectedForConfirm =
+      selectedClientId ||
+      parseJsonRecord(conversation.selectedClientIds)["0"] ||
+      null;
+    const pendingDocument = draftForConfirm
+      ? buildPendingDocumentForConversation(draftForConfirm, selectedForConfirm)
+      : undefined;
+    const confirmIntent = detectConfirmationIntent(latestUserMessage);
+
+    if (confirmIntent === "yes") {
+      const confirmResult = await confirmChatConversation(
+        input.organizationId,
+        input.userId,
+        conversation.id,
+        input.aiSettings,
+      );
+      const finalMessages = parseJsonArray<ChatMessage>(
+        (
+          await prisma.aIConversation.findUnique({
+            where: { id: conversation.id },
+            select: { messages: true },
+          })
+        )?.messages,
+      );
+
+      return {
+        stateId: confirmResult.stateId,
+        step: "done",
+        workflowState: "done",
+        intent: "confirmation",
+        action: "created",
+        assistantMessage: confirmResult.assistantMessage,
+        messages: finalMessages.length > 0 ? finalMessages : messages,
+        session: confirmResult.session,
+        documents: confirmResult.documents,
+        documentBatches: confirmResult.documentBatches,
+        totalDocuments: confirmResult.totalDocuments,
+        clientCount: confirmResult.clientCount,
+        productsSynced: confirmResult.productsSynced,
+        pendingDocument,
+      };
+    }
+
+    if (confirmIntent === "no") {
+      const assistantMessage =
+        "D'accord, je n'ai rien créé. Souhaitez-vous modifier certaines informations, ou annuler complètement ?";
+      messages.push({ role: "assistant", content: assistantMessage, timestamp: nowIso() });
+      const updated = await saveConversationTurn(conversation.id, {
+        messages,
+        step: "confirm_summary",
+        workflowState: "confirm_summary",
+        currentIntent: intent,
+        draftExtraction: draftForConfirm,
+        sourceType,
+        sourceFileName,
+      });
+      return {
+        stateId: updated.id,
+        step: "confirm_summary",
+        workflowState: "confirm_summary",
+        intent,
+        action: "cancelled",
+        assistantMessage,
+        messages: parseJsonArray<ChatMessage>(updated.messages),
+        extractedDraft: draftForConfirm ?? undefined,
+        pendingDocument,
+      };
+    }
+
+    if (confirmIntent === "ambiguous") {
+      const assistantMessage =
+        "Je ne suis pas sûr de comprendre. Voulez-vous confirmer la création, modifier quelque chose, ou annuler ?";
+      messages.push({ role: "assistant", content: assistantMessage, timestamp: nowIso() });
+      const updated = await saveConversationTurn(conversation.id, {
+        messages,
+        step: "confirm_summary",
+        workflowState: "confirm_summary",
+        currentIntent: intent,
+        draftExtraction: draftForConfirm,
+        sourceType,
+        sourceFileName,
+      });
+      return {
+        stateId: updated.id,
+        step: "confirm_summary",
+        workflowState: "confirm_summary",
+        intent,
+        action: "clarify",
+        assistantMessage,
+        messages: parseJsonArray<ChatMessage>(updated.messages),
+        extractedDraft: draftForConfirm ?? undefined,
+        pendingDocument,
+      };
+    }
   }
 
   const enterDocumentWorkflow = shouldEnterDocumentWorkflow(
@@ -861,12 +1001,20 @@ export async function processChatTurn(input: ChatTurnInput): Promise<ChatTurnRes
     step,
     workflowState,
     intent,
+    action: step === "confirm_summary" ? "confirm" : "collecting",
     assistantMessage,
     messages: parseJsonArray<ChatMessage>(updated.messages),
     extractedDraft: draft,
     suggestions: allSuggestions.length > 0 ? allSuggestions : undefined,
     missingQuestions: validation.missingQuestions.length > 0 ? validation.missingQuestions : undefined,
     summary,
+    pendingDocument:
+      step === "confirm_summary"
+        ? buildPendingDocumentForConversation(
+            draft,
+            selectedClientId || selectedClientIds["0"] || null,
+          )
+        : undefined,
     provider,
     model,
     fallbackReason,
@@ -960,6 +1108,8 @@ export async function confirmChatConversation(
     },
   });
 
+  emitDashboardRefresh(organizationId);
+
   return {
     stateId: conversation.id,
     step: "done",
@@ -1016,13 +1166,24 @@ export async function getChatConversation(organizationId: string, userId: string
     return null;
   }
 
+  const draft = parseDraft(conversation.draftExtraction);
+  const selectedClientId =
+    conversation.selectedClientId ||
+    parseJsonRecord(conversation.selectedClientIds)["0"] ||
+    null;
+  const pendingDocument =
+    conversation.step === "confirm_summary" && draft
+      ? buildPendingDocumentForConversation(draft, selectedClientId)
+      : undefined;
+
   return {
     stateId: conversation.id,
     step: conversation.step as AIConversationStep,
     workflowState: parseWorkflowState(conversation.workflowState),
     intent: (conversation.currentIntent as ChatIntent | null) ?? undefined,
     messages: parseJsonArray<ChatMessage>(conversation.messages),
-    extractedDraft: parseDraft(conversation.draftExtraction) ?? undefined,
+    extractedDraft: draft ?? undefined,
+    pendingDocument,
     sourceType: conversation.sourceType ?? undefined,
     sourceFileName: conversation.sourceFileName ?? undefined,
   };

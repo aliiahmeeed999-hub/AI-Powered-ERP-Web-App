@@ -1,11 +1,14 @@
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 import { Sidebar, SidebarNav } from "./Sidebar";
 import { TopNav } from "./TopNav";
 import { MobileNavProvider, useMobileNav } from "@/contexts/MobileNavContext";
+import { AIMagicPageProvider } from "@/contexts/AIMagicPageContext";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 
 function MainLayoutContent() {
   const { open, setOpen, close } = useMobileNav();
+  const location = useLocation();
+  const isAiMagic = location.pathname === "/ai-magic";
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background print:block print:h-auto print:overflow-visible">
@@ -23,7 +26,13 @@ function MainLayoutContent() {
       </Sheet>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden print:block print:overflow-visible">
         <TopNav />
-        <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-background print:overflow-visible print:bg-white">
+        <main
+          className={
+            isAiMagic
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-[#F7F7F5] print:overflow-visible print:bg-white"
+              : "min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-background print:overflow-visible print:bg-white"
+          }
+        >
           <Outlet />
         </main>
       </div>
@@ -34,7 +43,9 @@ function MainLayoutContent() {
 export function MainLayout() {
   return (
     <MobileNavProvider>
-      <MainLayoutContent />
+      <AIMagicPageProvider>
+        <MainLayoutContent />
+      </AIMagicPageProvider>
     </MobileNavProvider>
   );
 }

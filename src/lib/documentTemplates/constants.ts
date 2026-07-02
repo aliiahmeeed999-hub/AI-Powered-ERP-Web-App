@@ -1,3 +1,5 @@
+import { formatContactPhone } from "./formatters";
+
 export interface CompanyProfile {
   name: string;
   address: string;
@@ -29,9 +31,40 @@ export const EMPTY_COMPANY: CompanyProfile = {
   footer: "",
 };
 
-/** Fixed footer shown on every document when settings are incomplete. */
-export const DOCUMENT_FOOTER_DEFAULT =
-  "INFO JOB SERVICE ,Adresse: 26 AV MERS SULTAN ETG 1 APPT 3 CASABLANCA // TEL :0674 96 45 45 CAPITAL: 100.000 IF: 45873538 TP: 34173905 RC:465971 CASA / ICE : 002559179000020";
+/** Legal identifiers used on every document footer (devis, facture, bon de livraison). */
+export const DOCUMENT_LEGAL_DEFAULTS = {
+  name: "INFO JOB SERVICE",
+  address: "26 AV MERS SULTAN ETG 1 APPT 3 CASABLANCA",
+  phone: "0674 96 45 45",
+  capital: "100.000",
+  if: "45873538",
+  tp: "34173905",
+  rc: "465971 CASA",
+  ice: "002559179000020",
+} as const;
+
+/** Build the full legal footer with defaults for any missing company field. */
+export function buildDocumentFooter(company?: Partial<CompanyProfile> | null): string {
+  const name = company?.name?.trim() || DOCUMENT_LEGAL_DEFAULTS.name;
+  const address = company?.address?.trim() || DOCUMENT_LEGAL_DEFAULTS.address;
+  const phone = company?.phone?.trim()
+    ? formatContactPhone(company.phone)
+    : DOCUMENT_LEGAL_DEFAULTS.phone;
+  const capital = company?.capital?.trim() || DOCUMENT_LEGAL_DEFAULTS.capital;
+  const ifNum = company?.if?.trim() || DOCUMENT_LEGAL_DEFAULTS.if;
+  const tp = company?.tp?.trim() || DOCUMENT_LEGAL_DEFAULTS.tp;
+  const rc = company?.rc?.trim() || DOCUMENT_LEGAL_DEFAULTS.rc;
+  const ice = company?.ice?.trim() || DOCUMENT_LEGAL_DEFAULTS.ice;
+
+  return [
+    `${name} ,Adresse: ${address}`,
+    `// TEL :${phone} CAPITAL: ${capital} IF: ${ifNum}`,
+    `TP: ${tp} RC:${rc} / ICE : ${ice}`,
+  ].join("\n");
+}
+
+/** @deprecated Use buildDocumentFooter() — kept for backwards compatibility. */
+export const DOCUMENT_FOOTER_DEFAULT = buildDocumentFooter();
 
 /** Fixed issuer block shown on every document header (right box). */
 export const DOCUMENT_ISSUER_DEFAULTS = {
@@ -40,11 +73,18 @@ export const DOCUMENT_ISSUER_DEFAULTS = {
   phone: "0674964545",
 } as const;
 
+/** Shared layout metrics (mm) for PDF preview + Excel export parity. */
+export const DOCUMENT_HEADER_LAYOUT = {
+  refBoxWidthMm: 68,
+  logoWidthMm: 58,
+  logoMaxHeightMm: 24,
+  metaGapMm: 4,
+} as const;
+
 export function companyFromSettings(settings: Record<string, string | undefined>): CompanyProfile {
   const name = settings.companyName?.trim() || settings.companyLegalName?.trim() || "";
   const address = settings.companyAddress?.trim() || "";
   const phone = settings.companyPhone?.trim() || DOCUMENT_ISSUER_DEFAULTS.phone;
-  const documentPhone = DOCUMENT_ISSUER_DEFAULTS.phone;
   const city = settings.companyCity?.trim() || "Casablanca";
   const ice = settings.companyIce?.trim() || "";
   const rc = settings.companyRc?.trim() || "";
@@ -53,20 +93,9 @@ export function companyFromSettings(settings: Record<string, string | undefined>
   const capital = settings.companyCapital?.trim() || "";
   const defaultContact = settings.companyContact?.trim() || DOCUMENT_ISSUER_DEFAULTS.contact;
 
-  const footerParts = [
-    name,
-    address ? `Adresse: ${address}` : "",
-    phone ? `TEL: ${documentPhone}` : "",
-    capital ? `CAPITAL: ${capital}` : "",
-    ifNum ? `IF: ${ifNum}` : "",
-    tp ? `TP: ${tp}` : "",
-    rc ? `RC: ${rc}` : "",
-    ice ? `ICE: ${ice}` : "",
-  ].filter(Boolean);
-
   const logoUrl = settings.companyLogoUrl?.trim() || undefined;
 
-  return {
+  const profile: CompanyProfile = {
     name,
     address,
     phone,
@@ -78,8 +107,13 @@ export function companyFromSettings(settings: Record<string, string | undefined>
     capital,
     defaultContact,
     defaultClientIce: "",
-    footer: footerParts.join(" // "),
+    footer: "",
     logoUrl,
+  };
+
+  return {
+    ...profile,
+    footer: buildDocumentFooter(profile),
   };
 }
 

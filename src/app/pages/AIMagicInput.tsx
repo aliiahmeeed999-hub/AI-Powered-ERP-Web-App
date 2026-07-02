@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ComponentType, type SVGProps } from "react";
+import { useRef, useState, useEffect, useCallback, useMemo, type ComponentType, type SVGProps } from "react";
 import { useLocation } from "react-router";
 import {
   Eye,
@@ -10,23 +10,18 @@ import {
   Mic,
   MicOff,
   Upload,
-  Type,
   X,
-  History,
   Send,
   Bot,
-  User,
   CheckCircle2,
   Pencil,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router";
 import { Button } from "../components/ui/button";
-import { Textarea } from "../components/ui/textarea";
-import { Card } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import {
-  confirmChatConversation,
   extractDocument,
   fetchAIStatus,
   fetchChatState,
@@ -44,6 +39,8 @@ import type {
   AIStatus,
   AIDocumentBatch,
 } from "@/types/ai";
+import type { AIResponseAction, DocumentCreationPayload } from "@/types/aiDocumentFlow";
+import { PendingDocumentEditCard } from "../components/ai/PendingDocumentEditCard";
 import { DocumentViewDialog } from "../components/documents/DocumentViewDialog";
 import {
   loadDocumentPreview,
@@ -59,10 +56,14 @@ import {
   fetchInvoice,
   fetchDeliveryNote,
 } from "@/services/documentService";
+import {
+  AI_INPUT_MODES,
+  useRegisterAIMagicPageControls,
+  type AIMagicInputMode,
+} from "@/contexts/AIMagicPageContext";
 import type { DeliveryNote, Invoice, Quote } from "@/types/documents";
 
 type InputMode = InputSourceType;
-
 type GeneratedDocKey = "quote" | "deliveryNote" | "invoice";
 
 const DOCUMENT_PREVIEW_TYPES: Record<GeneratedDocKey, DocumentPreviewType> = {
@@ -77,11 +78,8 @@ const RESULT_CARDS = [
   { key: "invoice" as const, title: "Facture", icon: Receipt, color: "#3B82F6" },
 ];
 
-const INPUT_MODES: { id: InputMode; label: string; icon: typeof Type }[] = [
-  { id: "text", label: "Texte", icon: Type },
-  { id: "voice", label: "Voix", icon: Mic },
-  { id: "document", label: "Document", icon: Upload },
-];
+const EXAMPLE_PROMPT =
+  "Crée un devis et une facture pour InfoJob — maintenance climatisation — 1 800 MAD HT";
 
 const WELCOME_MESSAGE: AIChatMessage = {
   role: "assistant",
@@ -100,6 +98,7 @@ export function AIMagicInput() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
 
   const [inputMode, setInputMode] = useState<InputMode>("text");
   const [chatInput, setChatInput] = useState("");
@@ -110,12 +109,14 @@ export function AIMagicInput() {
   const [sourceType, setSourceType] = useState<InputSourceType>("text");
   const [sourceFileName, setSourceFileName] = useState<string | undefined>();
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isConfirming, setIsConfirming] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [confirmResult, setConfirmResult] = useState<AIChatConfirmResponse | null>(null);
+  const [pendingDocument, setPendingDocument] = useState<DocumentCreationPayload | null>(null);
+  const [chatAction, setChatAction] = useState<AIResponseAction | null>(null);
+  const editCardRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
@@ -132,12 +133,23 @@ export function AIMagicInput() {
     setChatStep(response.step);
     setMessages(response.messages.length > 0 ? response.messages : [WELCOME_MESSAGE]);
     setSuggestions(response.suggestions ?? []);
+    setChatAction(response.action ?? null);
+    if (response.action === "reset") {
+      setPendingDocument(null);
+      setChatStep("conversation");
+    } else if (response.pendingDocument) {
+      setPendingDocument(response.pendingDocument);
+    } else if (response.step === "done" || response.action === "reset") {
+      setPendingDocument(null);
+    }
     if (response.provider === "local") {
       toast.warning(
         response.fallbackReason ?? "OpenAI indisponible — extraction locale utilisée.",
       );
     }
     if (response.step === "done" && response.session) {
+      setPendingDocument(null);
+      setChatAction("created");
       setConfirmResult({
         stateId: response.stateId,
         step: "done",
@@ -149,6 +161,7 @@ export function AIMagicInput() {
         clientCount: response.clientCount,
         productsSynced: response.productsSynced,
       });
+      toast.success(response.assistantMessage);
     }
   };
 
@@ -182,6 +195,10 @@ export function AIMagicInput() {
           setStateId(state.stateId);
           setChatStep(state.step);
           setMessages(state.messages);
+          if (state.pendingDocument) {
+            setPendingDocument(state.pendingDocument);
+            setChatAction("confirm");
+          }
           if (state.sourceType) setSourceType(state.sourceType as InputSourceType);
           if (state.sourceFileName) setSourceFileName(state.sourceFileName);
         } else {
@@ -227,45 +244,7 @@ export function AIMagicInput() {
     }
   };
 
-  const handleConfirm = async () => {
-    if (!stateId) return;
-    setIsConfirming(true);
-    setError(null);
-    try {
-      const response = await confirmChatConversation(stateId);
-      setConfirmResult(response);
-      setChatStep("done");
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: response.assistantMessage,
-          timestamp: new Date().toISOString(),
-        },
-      ]);
-      toast.success(response.assistantMessage);
-      const synced = response.productsSynced;
-      if (synced && (synced.created > 0 || synced.updated > 0)) {
-        const parts: string[] = [];
-        if (synced.created > 0) parts.push(`${synced.created} ajouté(s)`);
-        if (synced.updated > 0) parts.push(`${synced.updated} mis à jour`);
-        toast.success(`Catalogue Produits & Services : ${parts.join(", ")}`);
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Erreur de confirmation";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setIsConfirming(false);
-    }
-  };
-
-  const handleModify = () => {
-    setChatStep("ask_missing_fields");
-    void handleSendMessage("Je souhaite modifier certaines informations.");
-  };
-
-  const handleReset = async () => {
+  const handleReset = useCallback(async () => {
     try {
       await resetChatConversation();
     } catch {
@@ -277,6 +256,8 @@ export function AIMagicInput() {
     setChatStep(null);
     setSuggestions([]);
     setConfirmResult(null);
+    setPendingDocument(null);
+    setChatAction(null);
     setError(null);
     setViewOpen(false);
     setViewData(null);
@@ -287,7 +268,7 @@ export function AIMagicInput() {
     setUploadedFileName(null);
     setInputMode("text");
     if (fileInputRef.current) fileInputRef.current.value = "";
-  };
+  }, []);
 
   const loadViewRecord = async (docKey: GeneratedDocKey, docId: string) => {
     if (docKey === "quote") return fetchQuote(docId);
@@ -378,7 +359,12 @@ export function AIMagicInput() {
       }
     : null;
 
-  const switchMode = (mode: InputMode) => {
+  const busy = isProcessing || isTranscribing || isExtracting;
+  const aiDisabled = aiStatus?.features?.enabled === false || aiStatus?.settings?.enabled === false;
+  const voiceAvailable = !aiDisabled && (aiStatus?.features?.voiceTranscription ?? true);
+  const result = confirmResult;
+
+  const switchInputMode = useCallback((mode: InputMode) => {
     if (aiDisabled) {
       toast.error("Le traitement IA est désactivé dans les paramètres");
       return;
@@ -397,7 +383,7 @@ export function AIMagicInput() {
       setSourceFileName(undefined);
       setUploadedFileName(null);
     }
-  };
+  }, [aiDisabled, voiceAvailable, aiStatus]);
 
   const startRecording = async () => {
     try {
@@ -471,15 +457,61 @@ export function AIMagicInput() {
     if (file) void handleFileUpload(file);
   };
 
-  const busy = isProcessing || isTranscribing || isExtracting || isConfirming;
-  const aiDisabled = aiStatus?.features?.enabled === false || aiStatus?.settings?.enabled === false;
-  const voiceAvailable = !aiDisabled && (aiStatus?.features?.voiceTranscription ?? true);
-  const result = confirmResult;
+  const pageControls = useMemo(
+    () => ({
+      inputMode: inputMode as AIMagicInputMode,
+      switchMode: (mode: AIMagicInputMode) => switchInputMode(mode as InputMode),
+      resetConversation: () => {
+        void handleReset();
+      },
+      busy,
+      isRecording,
+      aiDisabled,
+      voiceAvailable,
+    }),
+    [inputMode, busy, isRecording, aiDisabled, voiceAvailable, switchInputMode, handleReset],
+  );
+
+  useRegisterAIMagicPageControls(pageControls);
+
+  const renderModeTabs = (className: string, mobile = false) =>
+    AI_INPUT_MODES.map((mode) => {
+      const Icon = mode.icon;
+      const active = inputMode === mode.id;
+      const disabled =
+        busy || isRecording || aiDisabled || (mode.id === "voice" && !voiceAvailable);
+      return (
+        <button
+          key={mode.id}
+          type="button"
+          onClick={() => switchInputMode(mode.id as InputMode)}
+          disabled={disabled}
+          aria-current={active ? "true" : undefined}
+          className={
+            mobile
+              ? `ai-magic-mobile-tab ${active ? "ai-magic-mobile-tab--active" : ""} ${className}`
+              : `ai-magic-mode-item ${active ? "ai-magic-mode-item--active" : ""} ${className}`
+          }
+        >
+          <Icon className={mobile ? "h-5 w-5" : "h-[18px] w-[18px] shrink-0"} strokeWidth={1.75} />
+          {mode.label}
+        </button>
+      );
+    });
+
+  const handleMicClick = () => {
+    if (inputMode !== "voice") {
+      switchInputMode("voice");
+      return;
+    }
+    if (isRecording) stopRecording();
+    else void startRecording();
+  };
 
   return (
-    <div className="erp-page space-y-6">
+    <div className="ai-magic-page">
       {aiDisabled && (
-        <Card className="erp-alert-warning p-4">
+        <div className="erp-alert-warning mx-4 mt-3 shrink-0 p-3 text-[13px]">
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
@@ -490,11 +522,11 @@ export function AIMagicInput() {
               .
             </p>
           </div>
-        </Card>
+        </div>
       )}
 
       {aiStatus && !aiStatus.openaiConfigured && (
-        <Card className="erp-alert-warning p-4">
+        <div className="erp-alert-warning mx-4 mt-3 shrink-0 p-3 text-[13px]">
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
@@ -504,311 +536,412 @@ export function AIMagicInput() {
               <code>npm run dev</code>.
             </p>
           </div>
-        </Card>
+        </div>
       )}
 
-      <Card className="rounded-[28px] border border-border bg-card p-4 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Chatbot IA</p>
-            <h1 className="mt-3 text-2xl font-semibold text-foreground sm:text-3xl">Saisie Magique IA</h1>
-            <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
-              Conversation multi-tours : l&apos;assistant pose des questions, propose des correspondances
-              clients/produits, puis demande confirmation avant de créer vos documents.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              size="lg"
-              variant="outline"
-              className="rounded-2xl"
-              onClick={() => void handleReset()}
-              disabled={busy || isRecording}
-            >
-              Nouvelle conversation
-            </Button>
-            <Button size="lg" variant="outline" className="rounded-2xl gap-2" asChild>
-              <Link to="/ai-history">
-                <History className="h-4 w-4" />
-                Historique
-              </Link>
-            </Button>
-          </div>
-        </div>
+      <div className="ai-magic-chat">
+        <div className="ai-magic-chat-column">
+          <div className="ai-magic-messages" role="log" aria-live="polite" aria-relevant="additions">
+              {messages.map((msg, index) => (
+                <ChatBubble key={`${msg.timestamp}-${index}`} message={msg} />
+              ))}
 
-        <div className="mt-6 flex flex-wrap gap-2">
-          {INPUT_MODES.map((mode) => {
-            const Icon = mode.icon;
-            const active = inputMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => switchMode(mode.id)}
-                disabled={busy || isRecording || aiDisabled || (mode.id === "voice" && !voiceAvailable)}
-                className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
+              {isProcessing && (
+                <div className="flex items-center gap-2 text-[14px] text-[#6B7280]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#5B50D6]" />
+                  L&apos;assistant réfléchit...
+                </div>
+              )}
 
-        {inputMode === "voice" && (
-          <div className="erp-surface-accent mt-4 flex flex-col items-center gap-4 p-6">
-            <button
-              type="button"
-              onClick={isRecording ? stopRecording : startRecording}
-              disabled={isTranscribing || isProcessing}
-              className={`flex h-16 w-16 items-center justify-center rounded-full transition ${
-                isRecording
-                  ? "bg-red-500 text-white animate-pulse shadow-lg shadow-red-500/30"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25"
-              }`}
-            >
-              {isRecording ? <MicOff className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
-            </button>
-            <p className="text-sm text-muted-foreground">
-              {isTranscribing
-                ? "Transcription et envoi en cours..."
-                : isRecording
-                  ? "Enregistrement... Cliquez pour arrêter et envoyer"
-                  : "Dictez votre demande — elle sera envoyée directement dans le chat"}
-            </p>
-          </div>
-        )}
+              {suggestions.length > 0 && !confirmResult && chatStep !== "conversation" && (
+                <div className="flex flex-wrap gap-2">
+                  {suggestions.map((s) => (
+                    <button
+                      key={`${s.type}-${s.id}-${s.jobIndex ?? 0}`}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSendMessage(`Je choisis : ${s.label}`, s)}
+                      className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#5B50D6] transition hover:bg-[#F3F2FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6]"
+                    >
+                      {s.type === "client" ? "Client" : "Produit"} : {s.label}
+                      {s.meta ? ` (${s.meta})` : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-        {inputMode === "document" && (
-          <div
-            className="mt-4 flex flex-col items-center gap-3 rounded-[20px] border-2 border-dashed border-border bg-muted/40 p-6 text-center transition hover:border-primary/40"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={onDrop}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.txt,.csv,.doc,.docx"
-              className="hidden"
-              onChange={onFileChange}
-            />
-            {isExtracting ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                Extraction et envoi au chat...
-              </div>
-            ) : uploadedFileName ? (
-              <div className="flex items-center gap-3">
-                <FileText className="h-5 w-5 text-primary" />
-                <span className="text-sm font-medium">{uploadedFileName}</span>
+              {pendingDocument && stateId && isConfirmStep(chatStep) && !confirmResult && (
+                <div ref={editCardRef} className="w-full">
+                  <PendingDocumentEditCard
+                    stateId={stateId}
+                    document={pendingDocument}
+                    disabled={busy}
+                    onPatched={setPendingDocument}
+                    onCreated={(result) => {
+                      setConfirmResult(result);
+                      setChatStep("done");
+                      setPendingDocument(null);
+                      setChatAction("created");
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          role: "assistant",
+                          content: result.assistantMessage,
+                          timestamp: new Date().toISOString(),
+                        },
+                      ]);
+                      toast.success(result.assistantMessage);
+                    }}
+                    onReset={() => {
+                      const resetMessage =
+                        "Très bien, demande annulée. N'hésitez pas à décrire un nouveau besoin quand vous voulez.";
+                      setPendingDocument(null);
+                      setChatAction("reset");
+                      setChatStep("conversation");
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          role: "assistant",
+                          content: resetMessage,
+                          timestamp: new Date().toISOString(),
+                        },
+                      ]);
+                    }}
+                  />
+                </div>
+              )}
+
+              {(chatAction === "cancelled" || chatAction === "clarify") && pendingDocument && (
+                <div className="flex flex-wrap gap-2">
+                  {chatAction === "cancelled" && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full text-xs"
+                        onClick={() => editCardRef.current?.scrollIntoView({ behavior: "smooth" })}
+                      >
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                        Modifier les informations
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full text-xs"
+                        onClick={() => void handleSendMessage("annuler complètement")}
+                      >
+                        Annuler complètement
+                      </Button>
+                    </>
+                  )}
+                  {chatAction === "clarify" && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="rounded-full bg-[#5B50D6] text-xs hover:bg-[#4f46c8]"
+                        onClick={() => void handleSendMessage("oui")}
+                      >
+                        Oui, créer
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full text-xs"
+                        onClick={() => editCardRef.current?.scrollIntoView({ behavior: "smooth" })}
+                      >
+                        Modifier
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full text-xs"
+                        onClick={() => void handleSendMessage("annuler complètement")}
+                      >
+                        Annuler
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {chatAction === "reset" && (
                 <button
                   type="button"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-[#374151] shadow-sm hover:bg-[#F9FAFB]"
                   onClick={() => {
-                    setUploadedFileName(null);
-                    setSourceFileName(undefined);
-                    if (fileInputRef.current) fileInputRef.current.value = "";
+                    setChatAction(null);
+                    chatInputRef.current?.focus();
                   }}
-                  className="text-muted-foreground hover:text-foreground"
                 >
-                  <X className="h-4 w-4" />
+                  <Sparkles className="h-3.5 w-3.5 text-[#5B50D6]" />
+                  Nouvelle demande
                 </button>
-              </div>
-            ) : (
-              <>
-                <Upload className="h-8 w-8 text-primary" />
-                <p className="text-sm text-muted-foreground">
-                  Glissez un fichier ici ou{" "}
+              )}
+
+              {inputMode === "voice" && (
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[#E5E7EB] bg-white p-6">
                   <button
                     type="button"
-                    className="font-medium text-primary hover:underline"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={isRecording ? stopRecording : startRecording}
+                    disabled={isTranscribing || isProcessing}
+                    aria-label={isRecording ? "Arrêter l'enregistrement" : "Commencer l'enregistrement vocal"}
+                    className={`flex h-14 w-14 items-center justify-center rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6] ${
+                      isRecording
+                        ? "bg-red-500 text-white animate-pulse"
+                        : "bg-[#5B50D6] text-white hover:bg-[#4f46c8] active:scale-[0.97]"
+                    }`}
                   >
-                    parcourez
+                    {isRecording ? (
+                      <MicOff className="h-6 w-6" strokeWidth={1.75} />
+                    ) : (
+                      <Mic className="h-6 w-6" strokeWidth={1.75} />
+                    )}
                   </button>
+                  <p className="text-center text-[13px] text-[#6B7280]">
+                    {isTranscribing
+                      ? "Transcription et envoi en cours..."
+                      : isRecording
+                        ? "Enregistrement... Cliquez pour arrêter et envoyer"
+                        : "Dictez votre demande — elle sera envoyée directement dans le chat"}
+                  </p>
+                </div>
+              )}
+
+              {inputMode === "document" && (
+                <div
+                  className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[#E5E7EB] bg-white p-6 text-center transition hover:border-[#5B50D6]/40"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={onDrop}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,.txt,.csv,.doc,.docx"
+                    className="hidden"
+                    onChange={onFileChange}
+                  />
+                  {isExtracting ? (
+                    <div className="flex items-center gap-2 text-[13px] text-[#6B7280]">
+                      <Loader2 className="h-5 w-5 animate-spin text-[#5B50D6]" />
+                      Extraction et envoi au chat...
+                    </div>
+                  ) : uploadedFileName ? (
+                    <div className="flex items-center gap-3">
+                      <FileText className="h-5 w-5 text-[#5B50D6]" strokeWidth={1.75} />
+                      <span className="text-[14px] font-medium text-[#111827]">{uploadedFileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedFileName(null);
+                          setSourceFileName(undefined);
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                        }}
+                        className="text-[#9CA3AF] hover:text-[#111827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6] rounded"
+                        aria-label="Retirer le fichier"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="h-7 w-7 text-[#5B50D6]" strokeWidth={1.75} />
+                      <p className="text-[14px] text-[#6B7280]">
+                        Glissez un fichier ici ou{" "}
+                        <button
+                          type="button"
+                          className="font-medium text-[#5B50D6] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6] rounded"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          parcourez
+                        </button>
+                      </p>
+                      <p className="text-[12px] text-[#9CA3AF]">PDF, TXT, CSV, DOC, DOCX — max 10 Mo</p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {result && (
+                <div className="space-y-6 border-t border-[#E5E7EB] pt-6">
+                  <div className="ai-magic-assistant-card">
+                    <p className="text-xs font-medium uppercase tracking-wide text-[#9CA3AF]">
+                      Données extraites
+                    </p>
+                    <div className="mt-3 grid gap-2 text-[14px] text-[#111827] sm:grid-cols-2">
+                      <p>
+                        <span className="font-medium">Clients:</span> {result.session.extractedData.client}
+                      </p>
+                      <p>
+                        <span className="font-medium">Prestation:</span>{" "}
+                        {result.session.extractedData.service}
+                      </p>
+                      <p>
+                        <span className="font-medium">Montant:</span> {result.session.extractedData.amount}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-[#9CA3AF]">
+                      Documents générés
+                    </p>
+                    <h2 className="mt-1 text-[18px] font-medium text-[#111827]">
+                      {result.totalDocuments ?? result.session.documentsGenerated.length} document(s) —{" "}
+                      {result.clientCount ?? 1} client(s)
+                    </h2>
+                  </div>
+
+                  {(result.documentBatches ?? []).length > 0 ? (
+                    <div className="space-y-6">
+                      {(result.documentBatches ?? []).map((batch: AIDocumentBatch) => (
+                        <div key={batch.client} className="space-y-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-[16px] font-medium text-[#111827]">{batch.client}</h3>
+                            <Badge
+                              variant="secondary"
+                              className="font-normal text-[#6B7280]"
+                            >
+                              {batch.service}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            {RESULT_CARDS.map((card) => {
+                              const doc = batch.documents[card.key];
+                              if (!doc) return null;
+                              return (
+                                <DocumentCard
+                                  key={`${batch.client}-${card.key}`}
+                                  title={card.title}
+                                  number={doc.id}
+                                  icon={card.icon}
+                                  color={card.color}
+                                  status="Prêt"
+                                  onView={() => void handleViewDocument(card.key, doc.id, card.title)}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {RESULT_CARDS.map((card) => {
+                        const doc = result.documents[card.key];
+                        if (!doc) return null;
+                        return (
+                          <DocumentCard
+                            key={card.key}
+                            title={card.title}
+                            number={doc.id}
+                            icon={card.icon}
+                            color={card.color}
+                            status="Prêt"
+                            onView={() => void handleViewDocument(card.key, doc.id, card.title)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+          </div>
+
+          <footer className="ai-magic-footer">
+            {pendingDocument && isConfirmStep(chatStep) && !confirmResult && (
+              <p className="mb-3 text-center text-[12px] text-[#6B7280]">
+                Vérifiez et modifiez si nécessaire — puis cliquez Confirmer
+              </p>
+            )}
+            {inputMode === "text" && (
+              <>
+                <button
+                  type="button"
+                  className="ai-magic-example-chip"
+                  disabled={busy || aiDisabled}
+                  onClick={() => setChatInput(EXAMPLE_PROMPT)}
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" strokeWidth={1.75} />
+                  <span className="truncate">{EXAMPLE_PROMPT}</span>
+                </button>
+
+                <div className="ai-magic-input-bar">
+                  <button
+                    type="button"
+                    onClick={handleMicClick}
+                    disabled={busy || aiDisabled || !voiceAvailable}
+                    className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6B7280] transition hover:bg-[#F3F2FE] hover:text-[#5B50D6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6] disabled:opacity-40"
+                    aria-label="Passer à la saisie vocale"
+                  >
+                    <Mic className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                  </button>
+                  <textarea
+                    ref={chatInputRef}
+                    rows={1}
+                    placeholder={
+                      pendingDocument && isConfirmStep(chatStep)
+                        ? "Oui / Non / ou modifiez directement dans la carte…"
+                        : "Décrivez votre demande…"
+                    }
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    disabled={busy || isRecording || aiDisabled}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSendMessage(chatInput);
+                      }
+                    }}
+                    aria-label="Message pour l'assistant"
+                  />
+                  <button
+                    type="button"
+                    className="ai-magic-send-btn mb-0.5"
+                    onClick={() => void handleSendMessage(chatInput)}
+                    disabled={busy || isRecording || aiDisabled || !chatInput.trim()}
+                    aria-label="Envoyer le message"
+                  >
+                    {isProcessing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" strokeWidth={1.75} />
+                    )}
+                  </button>
+                </div>
+                <p className="mt-2 text-center text-[12px] text-[#9CA3AF]">
+                  Appuyez sur Entrée pour envoyer
                 </p>
-                <p className="text-xs text-muted-foreground/80">PDF, TXT, CSV, DOC, DOCX — max 10 Mo</p>
               </>
             )}
-          </div>
-        )}
 
-        <div className="mt-6 flex max-h-[min(50vh,420px)] min-h-[220px] flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-muted/20 p-3 sm:min-h-[280px] sm:p-4">
-          {messages.map((msg, index) => (
-            <ChatBubble key={`${msg.timestamp}-${index}`} message={msg} />
-          ))}
-
-          {isProcessing && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              L&apos;assistant réfléchit...
-            </div>
-          )}
-
-          {suggestions.length > 0 && !confirmResult && chatStep !== "conversation" && (
-            <div className="flex flex-wrap gap-2 pt-2">
-              {suggestions.map((s) => (
-                <button
-                  key={`${s.type}-${s.id}-${s.jobIndex ?? 0}`}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleSendMessage(`Je choisis : ${s.label}`, s)}
-                  className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
-                >
-                  {s.type === "client" ? "Client" : "Produit"} : {s.label}
-                  {s.meta ? ` (${s.meta})` : ""}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {isConfirmStep(chatStep) && !confirmResult && (
-            <Card className="mt-2 border-primary/20 bg-primary/5 p-4">
-              <p className="text-sm font-medium text-foreground">Prêt à créer les documents ?</p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Vérifiez le récapitulatif ci-dessus, puis confirmez ou demandez une modification.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  className="rounded-xl bg-[#6366F1] hover:bg-[#4F46E5]"
-                  onClick={() => void handleConfirm()}
-                  disabled={busy || !stateId}
-                >
-                  {isConfirming ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="mr-2 h-4 w-4" />
-                  )}
-                  Confirmer
-                </Button>
-                <Button variant="outline" className="rounded-xl" onClick={handleModify} disabled={busy}>
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Modifier
-                </Button>
+            {sourceType !== "text" && (
+              <div className="flex items-center justify-center gap-2 pb-1">
+                <span className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#5B50D6]">
+                  {sourceType === "voice" ? "Entrée vocale" : `Document: ${sourceFileName ?? "importé"}`}
+                </span>
               </div>
-            </Card>
-          )}
+            )}
 
-          <div ref={messagesEndRef} />
+            {error && (
+              <div className="erp-alert-error mt-3 flex items-start gap-3 text-[13px]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>{error}</p>
+              </div>
+            )}
+          </footer>
         </div>
+      </div>
 
-        {inputMode === "text" && (
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <Textarea
-              placeholder="Exemple : Crée un devis et une facture pour InfoJob — maintenance climatisation — 1 800 MAD HT"
-              className="min-h-[80px] w-full flex-1 border-border bg-muted/30 text-sm"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              disabled={busy || isRecording || aiDisabled}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSendMessage(chatInput);
-                }
-              }}
-            />
-            <Button
-              size="lg"
-              className="h-11 w-full shrink-0 rounded-2xl bg-[#6366F1] px-4 hover:bg-[#4F46E5] sm:h-auto sm:w-auto sm:self-end"
-              onClick={() => void handleSendMessage(chatInput)}
-              disabled={busy || isRecording || aiDisabled || !chatInput.trim()}
-            >
-              {isProcessing ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Send className="h-5 w-5" />
-              )}
-            </Button>
-          </div>
-        )}
-
-        {sourceType !== "text" && (
-          <div className="mt-3 flex items-center gap-2">
-            <Badge variant="outline" className="border-primary text-primary">
-              {sourceType === "voice" ? "Entrée vocale" : `Document: ${sourceFileName ?? "importé"}`}
-            </Badge>
-          </div>
-        )}
-
-        {error && (
-          <div className="erp-alert-error mt-4 flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>{error}</p>
-          </div>
-        )}
-      </Card>
-
-      {result && (
-        <>
-          <Card className="erp-surface-accent rounded-[24px] p-5">
-            <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Données extraites</p>
-            <div className="mt-3 grid gap-2 text-sm text-foreground sm:grid-cols-2 lg:grid-cols-3">
-              <p><span className="font-medium">Clients:</span> {result.session.extractedData.client}</p>
-              <p><span className="font-medium">Prestation:</span> {result.session.extractedData.service}</p>
-              <p><span className="font-medium">Montant:</span> {result.session.extractedData.amount}</p>
-            </div>
-          </Card>
-
-          <div className="space-y-2">
-            <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Documents générés</p>
-            <h2 className="text-2xl font-semibold text-foreground">
-              {result.totalDocuments ?? result.session.documentsGenerated.length} document(s) —{" "}
-              {result.clientCount ?? 1} client(s)
-            </h2>
-          </div>
-
-          {(result.documentBatches ?? []).length > 0 ? (
-            <div className="space-y-6">
-              {(result.documentBatches ?? []).map((batch: AIDocumentBatch) => (
-                <div key={batch.client} className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-semibold text-foreground">{batch.client}</h3>
-                    <Badge variant="secondary">{batch.service}</Badge>
-                  </div>
-                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-                    {RESULT_CARDS.map((card) => {
-                      const doc = batch.documents[card.key];
-                      if (!doc) return null;
-                      return (
-                        <DocumentCard
-                          key={`${batch.client}-${card.key}`}
-                          title={card.title}
-                          number={doc.id}
-                          icon={card.icon}
-                          color={card.color}
-                          status="Prêt"
-                          onView={() => void handleViewDocument(card.key, doc.id, card.title)}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-              {RESULT_CARDS.map((card) => {
-                const doc = result.documents[card.key];
-                if (!doc) return null;
-                return (
-                  <DocumentCard
-                    key={card.key}
-                    title={card.title}
-                    number={doc.id}
-                    icon={card.icon}
-                    color={card.color}
-                    status="Prêt"
-                    onView={() => void handleViewDocument(card.key, doc.id, card.title)}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+      <nav className="ai-magic-mobile-tabs md:hidden" aria-label="Mode de saisie">
+        {renderModeTabs("", true)}
+      </nav>
 
       <DocumentViewDialog
         open={viewOpen}
@@ -826,30 +959,38 @@ function ChatBubble({ message }: { message: AIChatMessage }) {
   const isUser = message.role === "user";
   const parts = message.content.split(/(\*\*[^*]+\*\*)/g);
 
-  return (
-    <div className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
-      <div
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-          isUser ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-        }`}
-      >
-        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
-      </div>
-      <div
-        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${
-          isUser
-            ? "bg-primary text-primary-foreground"
-            : "border border-border bg-card text-foreground"
-        }`}
-      >
+  if (isUser) {
+    return (
+      <div className="ai-magic-user-bubble">
         {parts.map((part, index) =>
           part.startsWith("**") && part.endsWith("**") ? (
-            <strong key={index}>{part.slice(2, -2)}</strong>
+            <span key={index} className="font-medium">
+              {part.slice(2, -2)}
+            </span>
           ) : (
             <span key={index}>{part}</span>
           ),
         )}
       </div>
+    );
+  }
+
+  return (
+    <div className="ai-magic-assistant-card">
+      <Bot
+        className="mb-2 h-4 w-4 text-[#9CA3AF]"
+        strokeWidth={1.75}
+        aria-hidden
+      />
+      {parts.map((part, index) =>
+        part.startsWith("**") && part.endsWith("**") ? (
+          <span key={index} className="font-medium">
+            {part.slice(2, -2)}
+          </span>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
     </div>
   );
 }
@@ -865,22 +1006,27 @@ interface DocumentCardProps {
 
 function DocumentCard({ title, number, icon: Icon, color, status, onView }: DocumentCardProps) {
   return (
-    <Card className="p-6 hover:shadow-lg transition-shadow">
+    <div className="ai-magic-result-card">
       <div
-        className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg"
-        style={{ backgroundColor: `${color}15` }}
+        className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg"
+        style={{ backgroundColor: `${color}12` }}
       >
-        <Icon className="w-5 h-5" style={{ color }} />
+        <Icon className="h-[18px] w-[18px]" style={{ color }} strokeWidth={1.75} />
       </div>
-      <h4 className="font-semibold mb-1">{title}</h4>
-      <p className="text-sm text-muted-foreground mb-4">{number}</p>
-      <Badge variant="secondary" className="mb-4">
+      <h4 className="mb-1 text-[15px] font-medium text-[#111827]">{title}</h4>
+      <p className="mb-3 text-[13px] text-[#6B7280]">{number}</p>
+      <Badge variant="secondary" className="mb-3 font-normal text-[#6B7280]">
         {status}
       </Badge>
-      <Button size="sm" variant="outline" className="w-full" onClick={onView}>
-        <Eye className="w-4 h-4 mr-1" />
+      <Button
+        size="sm"
+        variant="outline"
+        className="w-full rounded-lg border-[#E5E7EB] font-medium focus-visible:ring-2 focus-visible:ring-[#5B50D6]"
+        onClick={onView}
+      >
+        <Eye className="mr-1 h-4 w-4" strokeWidth={1.75} />
         Voir, modifier & exporter
       </Button>
-    </Card>
+    </div>
   );
 }

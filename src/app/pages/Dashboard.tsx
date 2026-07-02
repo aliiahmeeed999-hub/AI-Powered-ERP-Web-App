@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router";
+import { connectSocket, getSocket, SOCKET_EVENTS } from "@/services/socketService";
 import { useTheme } from "next-themes";
 import {
   Users,
@@ -66,10 +67,23 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
-    fetchDashboard()
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
+    const load = () => {
+      fetchDashboard()
+        .then(setData)
+        .catch(() => setData(null))
+        .finally(() => setLoading(false));
+    };
+    load();
+    connectSocket();
+    const socket = getSocket();
+    const onRefresh = () => {
+      setLoading(true);
+      load();
+    };
+    socket?.on(SOCKET_EVENTS.DASHBOARD_REFRESH, onRefresh);
+    return () => {
+      socket?.off(SOCKET_EVENTS.DASHBOARD_REFRESH, onRefresh);
+    };
   }, []);
 
   const statCards = useMemo(() => {

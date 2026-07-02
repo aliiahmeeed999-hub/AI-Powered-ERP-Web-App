@@ -257,3 +257,31 @@ export async function resetChatConversation(): Promise<{ reset: boolean; stateId
     body: JSON.stringify({}),
   });
 }
+
+export async function patchPendingDocument(
+  body: import("@/types/aiDocumentFlow").PatchRequest,
+): Promise<import("@/types/aiDocumentFlow").PatchResponse | import("@/types/aiDocumentFlow").StructuredAIResponse> {
+  return apiFetch("/ai/patch", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function createFromPendingDocument(
+  body: import("@/types/aiDocumentFlow").CreateFromPendingRequest,
+): Promise<
+  import("@/types/aiDocumentFlow").StructuredAIResponse & {
+    stateId: string;
+    session: AIChatConfirmResponse["session"];
+    documents: AIChatConfirmResponse["documents"];
+    documentBatches?: AIChatConfirmResponse["documentBatches"];
+    totalDocuments?: number;
+    clientCount?: number;
+    productsSynced?: AIChatConfirmResponse["productsSynced"];
+  }
+> {
+  return apiFetch("/ai/create", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

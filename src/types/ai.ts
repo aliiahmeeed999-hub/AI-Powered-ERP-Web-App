@@ -255,15 +255,19 @@ export interface AIChatTurnResponse {
   step: AIConversationStep;
   workflowState: AIWorkflowState;
   intent?: AIChatIntent;
+  action?: import("./aiDocumentFlow").AIResponseAction;
   assistantMessage: string;
   messages: AIChatMessage[];
   extractedDraft?: AIExtractedDraft;
+  pendingDocument?: import("./aiDocumentFlow").DocumentCreationPayload;
   suggestions?: AIChatSuggestion[];
   missingQuestions?: AIValidationQuestion[];
   summary?: string;
   provider?: string;
   model?: string;
   fallbackReason?: string;
+  documentId?: string;
+  documentType?: import("./aiDocumentFlow").DocumentFlowType;
   session?: AISession;
   documents?: GeneratedDocuments & { batches?: AIDocumentBatch[] };
   documentBatches?: AIDocumentBatch[];
@@ -296,6 +300,7 @@ export interface AIChatStateResponse {
     intent?: AIChatIntent;
     messages: AIChatMessage[];
     extractedDraft?: AIExtractedDraft;
+    pendingDocument?: import("./aiDocumentFlow").DocumentCreationPayload;
     sourceType?: string;
     sourceFileName?: string;
   } | null;

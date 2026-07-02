@@ -366,7 +366,7 @@ async function main() {
 
       update: {},
 
-      create: { organizationId: org.id, prefix, value: 0 },
+      create: { organizationId: org.id, prefix, value: prefix === "DEV" ? 224 : 0 },
 
     });
 

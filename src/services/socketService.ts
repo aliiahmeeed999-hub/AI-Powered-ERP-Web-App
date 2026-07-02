@@ -3,6 +3,7 @@ import { getToken } from "./api";
 
 export const SOCKET_EVENTS = {
   NOTIFICATION_NEW: "notification:new",
+  DASHBOARD_REFRESH: "dashboard:refresh",
 } as const;
 
 let socket: Socket | null = null;

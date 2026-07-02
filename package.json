@@ -23,7 +23,7 @@
     "docker:down": "docker compose down",
     "docker:prod": "docker compose -f docker-compose.prod.yml up -d --build",
     "docker:prod:down": "docker compose -f docker-compose.prod.yml down",
-    "test": "node --import tsx --test src/server/lib/*.test.ts src/server/lib/ai/*.test.ts src/server/lib/products/*.test.ts src/server/modules/ai/*.test.ts src/lib/documentTemplates/*.test.ts",
+    "test": "node --import tsx --test src/server/lib/*.test.ts src/server/lib/ai/*.test.ts src/server/lib/documents/*.test.ts src/server/lib/products/*.test.ts src/server/modules/ai/*.test.ts src/lib/documentTemplates/*.test.ts",
     "test:e2e": "node --import tsx scripts/test-e2e.ts"
   },
   "dependencies": {

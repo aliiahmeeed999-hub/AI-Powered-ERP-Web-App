@@ -2,6 +2,13 @@ import fs from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 
+const DOCUMENT_FOOTER_TEXT =
+  "INFO JOB SERVICE ,Adresse: 26 AV MERS SULTAN ETG 1 APPT 3 CASABLANCA\n" +
+  "// TEL :0674 96 45 45 CAPITAL: 100.000 IF: 45873538\n" +
+  "TP: 34173905 RC:465971 CASA / ICE : 002559179000020";
+
+const FOOTER_BLUE = "#4A86E8";
+
 export interface PdfLineItem {
   description: string;
   quantity: number;
@@ -54,13 +61,12 @@ export function generateDocumentPdf(data: PdfDocumentData): Promise<Buffer> {
     doc.on("error", reject);
 
     if (logoPath) {
-      const pageWidth = doc.page.width;
+      const margin = 50;
       const logoWidth = 220;
-      const logoX = (pageWidth - logoWidth) / 2;
-      doc.image(logoPath, logoX, doc.y, { width: logoWidth });
+      doc.image(logoPath, margin, doc.y, { width: logoWidth });
       doc.moveDown(3);
     } else {
-      doc.fontSize(18).text(data.companyName || "INFO JOB SERVICE", { align: "center" });
+      doc.fontSize(18).text(data.companyName || "INFO JOB SERVICE", { align: "left" });
       doc.moveDown();
     }
 
@@ -99,6 +105,21 @@ export function generateDocumentPdf(data: PdfDocumentData): Promise<Buffer> {
     doc.fontSize(11).text(`TOTAL HT: ${amountHT.toFixed(2)} MAD`, { align: "right" });
     doc.text(`TVA ${vatPct}%: ${(amountTTC - amountHT).toFixed(2)} MAD`, { align: "right" });
     doc.fontSize(12).text(`TOTAL TTC: ${amountTTC.toFixed(2)} MAD`, { align: "right" });
+
+    const margin = 50;
+    const footerHeight = 52;
+    const footerTop = doc.page.height - margin - footerHeight;
+    const contentWidth = doc.page.width - margin * 2;
+
+    doc.rect(margin, footerTop, contentWidth, footerHeight).fill(FOOTER_BLUE);
+    doc
+      .fillColor("#FFFFFF")
+      .fontSize(7)
+      .text(DOCUMENT_FOOTER_TEXT, margin + 6, footerTop + 10, {
+        width: contentWidth - 12,
+        align: "center",
+        lineGap: 1,
+      });
 
     doc.end();
   });

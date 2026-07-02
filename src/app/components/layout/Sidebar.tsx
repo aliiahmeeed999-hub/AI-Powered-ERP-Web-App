@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink, useLocation } from "react-router";
 import {
   LayoutDashboard,
   Sparkles,
@@ -10,9 +10,14 @@ import {
   Package,
   Settings,
   History,
+  MessageSquarePlus,
   type LucideIcon,
 } from "lucide-react";
 import { BrandLogo } from "../brand/BrandLogo";
+import {
+  AI_INPUT_MODES,
+  useAIMagicPageControls,
+} from "@/contexts/AIMagicPageContext";
 
 interface NavItem {
   name: string;
@@ -113,6 +118,113 @@ function NavIcon({ item, isActive }: { item: NavItem; isActive: boolean }) {
   );
 }
 
+function AIMagicActiveHeader() {
+  return (
+    <div className="px-5 pb-2 pt-1">
+      <div className="relative py-2">
+        <div
+          className="pointer-events-none absolute -left-4 top-0 h-full w-[calc(100%+2rem)] opacity-100"
+          style={{
+            background:
+              "radial-gradient(ellipse 80% 70% at 20% 50%, rgba(99,102,241,0.1) 0%, transparent 72%)",
+          }}
+        />
+        <div className="relative flex items-center gap-3">
+          <Sparkles
+            className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] drop-shadow-[0_0_8px_rgba(99,102,241,0.45)]"
+            strokeWidth={2}
+          />
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold tracking-tight text-[#312E81] dark:text-indigo-200">
+              Saisie Magique IA
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+              Décrivez · l&apos;IA génère tout
+            </p>
+          </div>
+        </div>
+        <div className="relative mt-3 h-0.5 w-full rounded-full bg-gradient-to-r from-[#6366F1] via-[#8B5CF6] to-[#F97316] opacity-100" />
+      </div>
+    </div>
+  );
+}
+
+function AIMagicModeTabs({ onNavigate }: { onNavigate?: () => void }) {
+  const controls = useAIMagicPageControls();
+
+  return (
+    <nav className="flex flex-col gap-1 px-3" aria-label="Mode de saisie">
+      {AI_INPUT_MODES.map((mode) => {
+        const Icon = mode.icon;
+        const active = controls?.inputMode === mode.id;
+        const disabled =
+          !controls ||
+          controls.busy ||
+          controls.isRecording ||
+          controls.aiDisabled ||
+          (mode.id === "voice" && !controls.voiceAvailable);
+
+        return (
+          <button
+            key={mode.id}
+            type="button"
+            onClick={() => {
+              controls?.switchMode(mode.id);
+              onNavigate?.();
+            }}
+            disabled={disabled}
+            aria-current={active ? "true" : undefined}
+            className={`ai-magic-mode-item ai-magic-mode-item--in-nav ${
+              active ? "ai-magic-mode-item--active" : ""
+            }`}
+          >
+            <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+            {mode.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function AIMagicHistoriqueSection({ onNavigate }: { onNavigate?: () => void }) {
+  const controls = useAIMagicPageControls();
+
+  return (
+    <div className="px-5 py-1">
+      <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.28em] text-muted-foreground">
+        Historique
+      </p>
+      <div className="flex flex-col gap-0.5">
+        <Link
+          to="/ai-history"
+          onClick={onNavigate}
+          className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6]"
+        >
+          <History className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+          Historique des prompts
+        </Link>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5B50D6] disabled:opacity-50"
+          onClick={() => {
+            controls?.resetConversation();
+            onNavigate?.();
+          }}
+          disabled={!controls || controls.busy || controls.isRecording}
+        >
+          <MessageSquarePlus className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+          Nouvelle conversation
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SidebarDivider() {
+  return <div className="mx-5 border-t border-border" />;
+}
+
 function AIMagicFeatureLink({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="space-y-2 px-5 pb-4">
@@ -179,6 +291,9 @@ function AIMagicFeatureLink({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+  const location = useLocation();
+  const isAiMagic = location.pathname === "/ai-magic";
+
   return (
     <>
       <div className="shrink-0 px-5 pt-6 pb-2">
@@ -188,7 +303,17 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="shrink-0">
-        <AIMagicFeatureLink onNavigate={onNavigate} />
+        {isAiMagic ? (
+          <div className="space-y-4">
+            <AIMagicActiveHeader />
+            <AIMagicModeTabs onNavigate={onNavigate} />
+            <SidebarDivider />
+            <AIMagicHistoriqueSection onNavigate={onNavigate} />
+            <SidebarDivider />
+          </div>
+        ) : (
+          <AIMagicFeatureLink onNavigate={onNavigate} />
+        )}
       </div>
 
       <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-5 pb-6 pt-1">
@@ -227,7 +352,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] md:flex print:hidden">
+    <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col overflow-hidden border-r border-border bg-card text-foreground dark:bg-[#0B0F1A] md:flex print:hidden">
       <SidebarNav />
     </aside>
   );

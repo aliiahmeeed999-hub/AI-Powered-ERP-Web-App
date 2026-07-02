@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import logoUrl from "@/assets/info-job-document-logo.png";
 import type { InfoJobDocumentData } from "@/app/components/documents/InfoJobDocumentSheet";
 import {
-  DOCUMENT_FOOTER_DEFAULT,
+  buildDocumentFooter,
   DOCUMENT_ISSUER_DEFAULTS,
   type CompanyProfile,
 } from "./constants";
@@ -42,8 +42,8 @@ const COL = {
   TOTAL: 5,
 } as const;
 
-const LOGO_END_ROW = 4;
-const META_START_ROW = 6;
+const LOGO_END_ROW = 3;
+const META_START_ROW = 5;
 
 // A4 portrait printable height is limited; we approximate pagination by points.
 // Excel row height is in points (default ~15). We break before rows overflow.
@@ -51,11 +51,19 @@ const PAGE_CONTENT_HEIGHT_PT = 760;
 
 let logoBufferPromise: Promise<ArrayBuffer> | null = null;
 
-type RefLine = {
+type RefLinePart = {
   text: string;
   bold?: boolean;
   underline?: boolean | "single";
+};
+
+type RefLine = {
+  text?: string;
+  parts?: RefLinePart[];
+  bold?: boolean;
+  underline?: boolean | "single";
   size?: number;
+  align?: "center" | "right";
 };
 
 function rowHeightForFont(size: number, underline = false, lines = 1): number {
@@ -230,40 +238,22 @@ function configureSheetLayout(sheet: ExcelJS.Worksheet) {
   ];
 }
 
-function addCenteredLogo(
-  workbook: ExcelJS.Workbook,
-  sheet: ExcelJS.Worksheet,
-  logoBuffer: ArrayBuffer,
-) {
-  mergeAndStyle(sheet, 1, COL.CODE, LOGO_END_ROW, COL.TOTAL, () => {});
-
-  const imageId = workbook.addImage({ buffer: logoBuffer, extension: "png" });
-  sheet.addImage(imageId, {
-    tl: { col: 1.05, row: 0.15 },
-    ext: { width: 272, height: 100 },
-  });
-
-  for (let row = 1; row <= LOGO_END_ROW; row += 1) {
-    sheet.getRow(row).height = row <= 3 ? 26 : 14;
-  }
-}
-
 function addLeftLogo(
   workbook: ExcelJS.Workbook,
   sheet: ExcelJS.Worksheet,
   logoBuffer: ArrayBuffer,
 ) {
-  mergeAndStyle(sheet, 1, COL.CODE, 3, 3, () => {});
+  mergeAndStyle(sheet, 1, COL.CODE, LOGO_END_ROW, COL.LIBELLE, () => {});
 
   const imageId = workbook.addImage({ buffer: logoBuffer, extension: "png" });
   sheet.addImage(imageId, {
-    tl: { col: 0.15, row: 0.1 },
-    ext: { width: 220, height: 86 },
+    tl: { col: 0.05, row: 0.1 },
+    ext: { width: 210, height: 82 },
   });
 
-  sheet.getRow(1).height = 24;
-  sheet.getRow(2).height = 24;
-  sheet.getRow(3).height = 20;
+  for (let row = 1; row <= LOGO_END_ROW; row += 1) {
+    sheet.getRow(row).height = row === 1 ? 28 : row === 2 ? 28 : 22;
+  }
 }
 
 function writeClientBlock(
@@ -275,26 +265,18 @@ function writeClientBlock(
   let row = startRow;
 
   mergeAndStyle(sheet, row, COL.CODE, row, COL.LIBELLE, (cell) => {
-    cell.value = {
-      richText: [
-        { font: { name: FONT, size: 11, bold: true }, text: "CLIENT: " },
-        { font: { name: FONT, size: 11, underline: true }, text: client },
-      ],
-    };
+    cell.value = `CLIENT: ${client}`;
     cell.alignment = { vertical: "top", wrapText: false };
+    setFont(cell, { bold: true, underline: true, size: 11 });
   });
   sheet.getRow(row).height = rowHeightForFont(11, true);
   row += 1;
 
   if (clientIce) {
     mergeAndStyle(sheet, row, COL.CODE, row, COL.LIBELLE, (cell) => {
-      cell.value = {
-        richText: [
-          { font: { name: FONT, size: 11, bold: true }, text: "ICE: " },
-          { font: { name: FONT, size: 11, underline: true }, text: clientIce },
-        ],
-      };
+      cell.value = `ICE: ${clientIce}`;
       cell.alignment = { vertical: "top", wrapText: false };
+      setFont(cell, { bold: true, underline: true, size: 11 });
     });
     sheet.getRow(row).height = rowHeightForFont(11, true);
     row += 1;
@@ -308,39 +290,62 @@ function writeRefBox(
   startRow: number,
   lines: RefLine[],
 ): number {
-  const contentHeight = lines.reduce(
-    (sum, line) => sum + rowHeightForFont(line.size ?? 10.5, Boolean(line.underline)),
-    0,
-  );
-  const rowSpan = Math.max(lines.length + 1, 5);
-  const endRow = startRow + rowSpan - 1;
+  let row = startRow;
+  const boxStart = row;
 
-  mergeAndStyle(sheet, startRow, COL.UNIT, endRow, COL.TOTAL, (cell) => {
-    cell.value = {
-      richText: lines.map((line, index) => ({
-        font: {
-          name: FONT,
-          size: line.size ?? 10.5,
+  for (const line of lines) {
+    mergeAndStyle(sheet, row, COL.UNIT, row, COL.TOTAL, (cell) => {
+      if (line.parts?.length) {
+        cell.value = {
+          richText: line.parts.map((part) => ({
+            font: {
+              name: FONT,
+              size: line.size ?? 10.5,
+              bold: part.bold ?? false,
+              underline: part.underline ?? false,
+              color: { argb: "FF111111" },
+            },
+            text: part.text,
+          })),
+        };
+      } else {
+        cell.value = line.text ?? "";
+        setFont(cell, {
           bold: line.bold ?? false,
+          size: line.size ?? 10.5,
           underline: line.underline ?? false,
-          color: { argb: "FF111111" },
-        },
-        text: index < lines.length - 1 ? `${line.text}\n` : line.text,
-      })),
-    };
-    // Important: allow wrapping/shrinking inside the ref box.
-    // Otherwise Excel may visually clip long strings (e.g. "CASABLANCA. LE: 20/06/2026").
-    cell.alignment = {
-      horizontal: "center",
-      vertical: "center",
-      wrapText: true,
-      shrinkToFit: true,
-    };
-    setBorder(cell, mediumBorder());
-  });
+        });
+      }
 
-  applyRowHeights(sheet, startRow, endRow, contentHeight + 8);
-  return endRow;
+      const alignRight = line.align === "right";
+      cell.alignment = {
+        horizontal: alignRight ? "right" : "center",
+        vertical: "middle",
+        wrapText: false,
+        shrinkToFit: !alignRight,
+      };
+    });
+    sheet.getRow(row).height = rowHeightForFont(
+      line.size ?? 10.5,
+      Boolean(line.underline || line.parts?.some((part) => part.underline)),
+    );
+    row += 1;
+  }
+
+  const boxEnd = row - 1;
+  for (let r = boxStart; r <= boxEnd; r += 1) {
+    for (let c = COL.UNIT; c <= COL.TOTAL; c += 1) {
+      const cell = sheet.getCell(r, c);
+      cell.border = {
+        top: { style: r === boxStart ? "medium" : "thin", color: BORDER_COLOR },
+        bottom: { style: r === boxEnd ? "medium" : "thin", color: BORDER_COLOR },
+        left: { style: "medium", color: BORDER_COLOR },
+        right: { style: "medium", color: BORDER_COLOR },
+      };
+    }
+  }
+
+  return boxEnd;
 }
 
 function buildRefLines(
@@ -352,13 +357,20 @@ function buildRefLines(
   issuerPhone: string,
 ): RefLine[] {
   const lines: RefLine[] = [
-    { text: documentRef, bold: true, underline: "single", size: 12 },
-    { text: `${issuerCity}. LE: ${documentDate}`, size: 10.5 },
+    { text: documentRef, bold: true, underline: "single", size: 12, align: "center" },
+    { text: `${issuerCity}.  LE: ${documentDate}`, size: 10.5, align: "center" },
     ...(data.type === "invoice" && data.dueDate
-      ? [{ text: `ÉCHÉANCE: ${formatDocumentDate(data.dueDate)}`, size: 10.5 }]
+      ? [{ text: `ÉCHÉANCE: ${formatDocumentDate(data.dueDate)}`, size: 10.5, align: "center" as const }]
       : []),
-    { text: issuerContact, bold: true, underline: "single", size: 10.5 },
-    { text: `CONTACT. ${issuerPhone}`, bold: true, underline: "single", size: 10.5 },
+    { text: issuerContact, bold: true, size: 10.5, align: "right" },
+    {
+      parts: [
+        { text: "CANTACT. ", bold: true },
+        { text: issuerPhone, bold: true, underline: "single" },
+      ],
+      size: 10.5,
+      align: "right",
+    },
   ];
 
   return lines;
@@ -457,7 +469,7 @@ export async function buildDocumentWorkbook(
     ? formatDocumentDatePartial(data.date)
     : formatDocumentDate(data.date);
   const clientIce = data.clientIce?.trim() || company.defaultClientIce?.trim() || "";
-  const footerText = company.footer?.trim() || DOCUMENT_FOOTER_DEFAULT;
+  const footerText = buildDocumentFooter(company);
   const issuerCity = DOCUMENT_ISSUER_DEFAULTS.city;
   const issuerContact = DOCUMENT_ISSUER_DEFAULTS.contact;
   const issuerPhone = formatContactPhone(DOCUMENT_ISSUER_DEFAULTS.phone);
@@ -493,17 +505,10 @@ export async function buildDocumentWorkbook(
 
   let tableStartRow: number;
 
-  if (isDeliveryNote) {
-    addLeftLogo(workbook, sheet, logoBuffer);
-    const refEnd = writeRefBox(sheet, 1, refLines);
-    const clientEnd = writeClientBlock(sheet, META_START_ROW, data.client, clientIce);
-    tableStartRow = Math.max(refEnd, clientEnd) + 2;
-  } else {
-    addCenteredLogo(workbook, sheet, logoBuffer);
-    const clientEnd = writeClientBlock(sheet, META_START_ROW, data.client, clientIce);
-    const refEnd = writeRefBox(sheet, META_START_ROW, refLines);
-    tableStartRow = Math.max(clientEnd, refEnd) + 2;
-  }
+  addLeftLogo(workbook, sheet, logoBuffer);
+  const clientEnd = writeClientBlock(sheet, META_START_ROW, data.client, clientIce);
+  const refEnd = writeRefBox(sheet, META_START_ROW, refLines);
+  tableStartRow = Math.max(clientEnd, refEnd) + 2;
 
   let row = tableStartRow;
   const applyTableBordersForSegment = (segmentHeaderRow: number, segmentBottomRow: number) => {
@@ -611,7 +616,7 @@ export async function buildDocumentWorkbook(
     cell.font = { name: FONT, size: 8.5, color: { argb: "FFFFFFFF" } };
     cell.alignment = { horizontal: "center", vertical: "center", wrapText: true };
   });
-  sheet.getRow(row).height = Math.max(44, rowHeightForFont(8.5, false, 3));
+  sheet.getRow(row).height = Math.max(52, rowHeightForFont(8.5, false, 4));
 
   return workbook;
 }

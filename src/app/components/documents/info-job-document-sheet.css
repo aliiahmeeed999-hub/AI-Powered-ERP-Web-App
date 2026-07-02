@@ -1,6 +1,8 @@
 .info-job-document {
   --ijs-blue: #4a86e8;
   --ijs-border: #111111;
+  --ijs-ref-width: 68mm;
+  --ijs-logo-width: 58mm;
   width: 210mm;
   min-height: 297mm;
   margin: 0 auto;
@@ -14,65 +16,62 @@
   box-sizing: border-box;
 }
 
-.info-job-document__logo-wrap {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 10mm;
-}
-
-.info-job-document__logo-wrap--left {
-  justify-content: flex-start;
-  margin-bottom: 0;
-}
-
-.info-job-document__delivery-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10mm;
-  margin-bottom: 4mm;
-}
-
-.info-job-document--delivery .info-job-document__meta {
+/* Header grid: logo top-left, client below, ref box top-right aligned with client */
+.info-job-document__header-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ijs-ref-width);
+  grid-template-rows: auto auto;
+  column-gap: 6mm;
+  row-gap: 4mm;
+  align-items: start;
   margin-bottom: 6mm;
 }
 
-.info-job-document--delivery .info-job-document__client {
-  flex: 1;
+.info-job-document__header-logo {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.info-job-document__header-client {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+}
+
+.info-job-document__header-ref {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  width: var(--ijs-ref-width);
 }
 
 .info-job-document__logo {
-  width: 72mm;
-  max-height: 28mm;
+  width: var(--ijs-logo-width);
+  max-height: 24mm;
   height: auto;
   object-fit: contain;
-}
-
-.info-job-document__meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10mm;
-  margin-bottom: 6mm;
+  display: block;
 }
 
 .info-job-document__client p {
-  margin: 0 0 2mm;
-}
-
-.info-job-document__label {
+  margin: 0 0 2.5mm;
   font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 1px;
 }
 
-.info-job-document__underline {
-  text-decoration: underline;
+.info-job-document__client p:last-child {
+  margin-bottom: 0;
 }
 
 .info-job-document__ref-box {
-  width: 62mm;
+  width: 100%;
+  box-sizing: border-box;
   border: 1.5px solid var(--ijs-border);
-  padding: 3mm 4mm;
-  text-align: center;
+  padding: 2.5mm 3mm;
   font-size: 10.5pt;
 }
 
@@ -80,20 +79,42 @@
   margin: 0 0 1.5mm;
 }
 
+.info-job-document__ref-box p:last-child {
+  margin-bottom: 0;
+}
+
 .info-job-document__ref-title {
   font-weight: 700;
   font-size: 12pt;
+  text-align: center;
   text-decoration: underline;
+  text-underline-offset: 1px;
+}
+
+.info-job-document__ref-date {
+  text-align: center;
+  font-size: 10.5pt;
 }
 
 .info-job-document__issuer-name {
   font-weight: 700;
-  text-decoration: underline;
+  text-align: right;
+  font-size: 10.5pt;
+}
+
+.info-job-document__ref-contact {
+  text-align: right;
+  font-size: 10.5pt;
+}
+
+.info-job-document__ref-contact-label {
+  font-weight: 700;
 }
 
 .info-job-document__issuer-phone {
   font-weight: 700;
   text-decoration: underline;
+  text-underline-offset: 1px;
 }
 
 .info-job-document__table {
@@ -106,7 +127,7 @@
 .info-job-document__table th,
 .info-job-document__table td {
   border: 1.5px solid var(--ijs-border);
-  padding: 2mm 2.5mm;
+  padding: 1.8mm 2mm;
   vertical-align: top;
 }
 
@@ -114,16 +135,17 @@
   font-weight: 700;
   text-align: center;
   font-size: 10pt;
+  vertical-align: middle;
 }
 
 .info-job-document__table th:nth-child(1),
 .info-job-document__table td:nth-child(1) {
-  width: 14%;
+  width: 12%;
 }
 
 .info-job-document__table th:nth-child(2),
 .info-job-document__table td:nth-child(2) {
-  width: 46%;
+  width: 48%;
 }
 
 .info-job-document__table th:nth-child(3),
@@ -150,7 +172,7 @@
 }
 
 .info-job-document__spacer-row td {
-  height: 35mm;
+  height: 32mm;
   border-left: 1.5px solid var(--ijs-border);
   border-right: 1.5px solid var(--ijs-border);
   border-top: none;
@@ -165,10 +187,12 @@
 .info-job-document__total-label {
   font-weight: 700;
   text-align: left;
+  vertical-align: middle;
 }
 
 .info-job-document__total-value {
   font-weight: 700;
+  vertical-align: middle;
 }
 
 .info-job-document__total-ttc {
@@ -203,6 +227,7 @@
   line-height: 1.35;
   padding: 3mm 5mm;
   text-align: center;
+  white-space: pre-line;
 }
 
 .info-job-document--export {
