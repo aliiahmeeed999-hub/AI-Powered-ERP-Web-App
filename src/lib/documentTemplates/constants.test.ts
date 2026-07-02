@@ -16,6 +16,8 @@ describe("buildDocumentFooter", () => {
     assert.match(footer, /TP: 34173905/);
     assert.match(footer, /RC:465971 CASA/);
     assert.match(footer, /ICE : 002559179000020/);
+    assert.match(footer, /EMAIL: infojobservice/);
+    assert.match(footer, /CASABLANCA \/\//);
   });
 
   it("fills missing fields from defaults when only phone is configured", () => {

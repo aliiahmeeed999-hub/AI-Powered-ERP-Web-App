@@ -118,7 +118,7 @@ export function InfoJobDocumentSheet({ data, company = EMPTY_COMPANY, className 
     : formatDocumentDate(data.date);
 
   const issuerCity = DOCUMENT_ISSUER_DEFAULTS.city;
-  const issuerContact = DOCUMENT_ISSUER_DEFAULTS.contact;
+  const issuerContact = company.defaultContact?.trim() || DOCUMENT_ISSUER_DEFAULTS.contact;
   const issuerPhone = formatContactPhone(DOCUMENT_ISSUER_DEFAULTS.phone);
   const clientIce = displayValue(data.clientIce) || displayValue(company.defaultClientIce);
   const footerText = buildDocumentFooter(company);
@@ -127,7 +127,7 @@ export function InfoJobDocumentSheet({ data, company = EMPTY_COMPANY, className 
     data.type === "invoice"
       ? "Arrêter la présente facture à la somme de :"
       : data.type === "quote"
-        ? "Arrêter le présent devis à la somme de :"
+        ? "Arrêter le présent devis a la somme de :"
         : null;
 
   return (
@@ -149,81 +149,98 @@ export function InfoJobDocumentSheet({ data, company = EMPTY_COMPANY, className 
         <div className="info-job-document__header-ref">
           <div className="info-job-document__ref-box">
             <p className="info-job-document__ref-title">{documentRef}</p>
-            <p className="info-job-document__ref-date">
-              {issuerCity}.&nbsp;&nbsp;LE: {documentDate}
+            <p className="info-job-document__ref-row">
+              <span>{issuerCity}.</span>
+              <span className="info-job-document__ref-row-value">LE: {documentDate}</span>
             </p>
             {data.type === "invoice" && data.dueDate ? (
-              <p className="info-job-document__ref-date">
-                ÉCHÉANCE: {formatDocumentDate(data.dueDate)}
+              <p className="info-job-document__ref-row">
+                <span>ÉCHÉANCE</span>
+                <span className="info-job-document__ref-row-value">{formatDocumentDate(data.dueDate)}</span>
               </p>
             ) : null}
             <p className="info-job-document__issuer-name">{issuerContact}</p>
-            <p className="info-job-document__ref-contact">
-              <span className="info-job-document__ref-contact-label">CANTACT.</span>{" "}
-              <span className="info-job-document__issuer-phone">{issuerPhone}</span>
+            <p className="info-job-document__ref-row">
+              <span>CONTACT.</span>
+              <span className="info-job-document__ref-row-value info-job-document__issuer-phone">{issuerPhone}</span>
             </p>
           </div>
         </div>
       </div>
 
-      <table className="info-job-document__table">
-        <thead>
-          <tr>
-            <th>CODE</th>
-            <th>LIBELLE</th>
-            <th>QTE</th>
-            <th>
-              Prix
-              <br />
-              unit ht
-            </th>
-            <th>
-              Total
-              <br />
-              ht
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {lineItems.map((item, index) => (
-            <tr key={`${item.label}-${index}`} className={item.isSection ? "info-job-document__section-row" : ""}>
-              <td>{item.code ?? ""}</td>
-              <td className="info-job-document__label-cell">{renderLabel(item.label)}</td>
-              <td className="info-job-document__num">
-                {item.quantity != null ? item.quantity : ""}
-              </td>
-              <td className="info-job-document__num">{renderPriceCell(item.unitPrice)}</td>
-              <td className="info-job-document__num">{renderPriceCell(item.total)}</td>
+      <div className="info-job-document__table-block">
+        <table className="info-job-document__table">
+          <colgroup>
+            <col className="info-job-document__col-code" />
+            <col className="info-job-document__col-libelle" />
+            <col className="info-job-document__col-qte" />
+            <col className="info-job-document__col-unit" />
+            <col className="info-job-document__col-total" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>CODE</th>
+              <th>LIBELLE</th>
+              <th>QTE</th>
+              <th>
+                Prix
+                <br />
+                unit ht
+              </th>
+              <th>
+                Total
+                <br />
+                ht
+              </th>
             </tr>
-          ))}
-          <tr className="info-job-document__spacer-row">
-            <td colSpan={5} />
-          </tr>
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={3} />
-            <td className="info-job-document__total-label">TOTAL HT</td>
-            <td className="info-job-document__num info-job-document__total-value">
-              {formatDocumentAmount(totalHT)}
-            </td>
-          </tr>
-          <tr>
-            <td colSpan={3} />
-            <td className="info-job-document__total-label">TVA {vatPercentLabel}%</td>
-            <td className="info-job-document__num info-job-document__total-value">
-              {formatDocumentAmount(vat)}
-            </td>
-          </tr>
-          <tr>
-            <td colSpan={3} />
-            <td className="info-job-document__total-label info-job-document__total-ttc">TOTAL TTC</td>
-            <td className="info-job-document__num info-job-document__total-value info-job-document__total-ttc">
-              {formatDocumentAmount(totalTTC)}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            {lineItems.map((item, index) => (
+              <tr key={`${item.label}-${index}`} className={item.isSection ? "info-job-document__section-row" : ""}>
+                <td>{item.code ?? ""}</td>
+                <td className="info-job-document__label-cell">{renderLabel(item.label)}</td>
+                <td className="info-job-document__num info-job-document__qty">
+                  {item.quantity != null ? item.quantity : ""}
+                </td>
+                <td className="info-job-document__num">{renderPriceCell(item.unitPrice)}</td>
+                <td className="info-job-document__num">{renderPriceCell(item.total)}</td>
+              </tr>
+            ))}
+            <tr className="info-job-document__spacer-row">
+              <td />
+              <td />
+              <td />
+              <td className="info-job-document__spacer-price" />
+              <td className="info-job-document__spacer-price" />
+            </tr>
+          </tbody>
+          {!isDeliveryNote ? (
+            <tfoot>
+              <tr>
+                <td colSpan={3} className="info-job-document__summary-gap" />
+                <td className="info-job-document__total-label">TOTAL HT</td>
+                <td className="info-job-document__num info-job-document__total-value">
+                  {formatDocumentAmount(totalHT)}
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={3} className="info-job-document__summary-gap" />
+                <td className="info-job-document__total-label">TVA {vatPercentLabel}%</td>
+                <td className="info-job-document__num info-job-document__total-value">
+                  {formatDocumentAmount(vat)}
+                </td>
+              </tr>
+              <tr>
+                <td colSpan={3} className="info-job-document__summary-gap" />
+                <td className="info-job-document__total-label info-job-document__total-ttc">TOTAL TTC</td>
+                <td className="info-job-document__num info-job-document__total-value info-job-document__total-ttc">
+                  {formatDocumentAmount(totalTTC)}
+                </td>
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
+      </div>
 
       {showAmountInWords && closingLabel && (
         <section className="info-job-document__words">

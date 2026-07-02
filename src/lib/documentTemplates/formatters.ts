@@ -18,10 +18,8 @@ const MONTHS_FR: Record<string, number> = {
 
 export function formatDocumentAmount(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return "";
-  return value.toLocaleString("fr-FR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  // No thousands separator — matches the reference devis template exactly (e.g. "37460,00").
+  return value.toFixed(2).replace(".", ",");
 }
 
 export function parseDocumentDate(value?: string | Date | null): Date | null {

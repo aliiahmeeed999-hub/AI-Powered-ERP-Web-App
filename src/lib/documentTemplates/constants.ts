@@ -10,6 +10,7 @@ export interface CompanyProfile {
   if: string;
   tp: string;
   capital: string;
+  email?: string;
   defaultContact: string;
   defaultClientIce: string;
   footer: string;
@@ -41,6 +42,7 @@ export const DOCUMENT_LEGAL_DEFAULTS = {
   tp: "34173905",
   rc: "465971 CASA",
   ice: "002559179000020",
+  email: "infojobservice.s.a.r.l@gmail.com",
 } as const;
 
 /** Build the full legal footer with defaults for any missing company field. */
@@ -55,11 +57,12 @@ export function buildDocumentFooter(company?: Partial<CompanyProfile> | null): s
   const tp = company?.tp?.trim() || DOCUMENT_LEGAL_DEFAULTS.tp;
   const rc = company?.rc?.trim() || DOCUMENT_LEGAL_DEFAULTS.rc;
   const ice = company?.ice?.trim() || DOCUMENT_LEGAL_DEFAULTS.ice;
+  const email = company?.email?.trim() || DOCUMENT_LEGAL_DEFAULTS.email;
 
   return [
-    `${name} ,Adresse: ${address}`,
-    `// TEL :${phone} CAPITAL: ${capital} IF: ${ifNum}`,
-    `TP: ${tp} RC:${rc} / ICE : ${ice}`,
+    `${name} ,Adresse: ${address} //`,
+    `TEL :${phone} CAPITAL: ${capital} IF: ${ifNum}`,
+    `TP: ${tp} RC:${rc} / ICE : ${ice} EMAIL: ${email}`,
   ].join("\n");
 }
 
@@ -91,6 +94,7 @@ export function companyFromSettings(settings: Record<string, string | undefined>
   const ifNum = settings.companyIf?.trim() || "";
   const tp = settings.companyTp?.trim() || "";
   const capital = settings.companyCapital?.trim() || "";
+  const email = settings.companyEmail?.trim() || "";
   const defaultContact = settings.companyContact?.trim() || DOCUMENT_ISSUER_DEFAULTS.contact;
 
   const logoUrl = settings.companyLogoUrl?.trim() || undefined;
@@ -105,6 +109,7 @@ export function companyFromSettings(settings: Record<string, string | undefined>
     if: ifNum,
     tp,
     capital,
+    email: email || undefined,
     defaultContact,
     defaultClientIce: "",
     footer: "",

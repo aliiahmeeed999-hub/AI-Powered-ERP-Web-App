@@ -1,6 +1,16 @@
 .info-job-document {
   --ijs-blue: #4a86e8;
-  --ijs-border: #111111;
+  --ijs-border: #000000;
+  /* Whole-pixel widths — fractional widths (e.g. 1.5px) round inconsistently between
+     colspan'd cells and plain cells at non-100% browser/OS zoom, producing a visible
+     1px "step" where two column lines should form one continuous line. */
+  --ijs-line: 2px solid var(--ijs-border);
+  --ijs-line-strong: 3px solid var(--ijs-border);
+  --col-code: 12%;
+  --col-libelle: 48%;
+  --col-qte: 8%;
+  --col-unit: 16%;
+  --col-total: 16%;
   --ijs-ref-width: 68mm;
   --ijs-logo-width: 58mm;
   width: 210mm;
@@ -12,11 +22,15 @@
   font-family: Arial, Helvetica, sans-serif;
   font-size: 11pt;
   line-height: 1.25;
-  position: relative;
   box-sizing: border-box;
+  /* Flex column + footer's margin-top:auto (below) instead of position:absolute — the
+     footer sticks to the bottom for short documents but is pushed down by normal flow
+     for long ones, so it can never overlap content regardless of how much there is. */
+  display: flex;
+  flex-direction: column;
 }
 
-/* Header grid: logo top-left, client below, ref box top-right aligned with client */
+/* Header: logo top-left, client below, ref box right aligned with client */
 .info-job-document__header-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--ijs-ref-width);
@@ -56,21 +70,21 @@
   display: block;
 }
 
-.info-job-document__client p {
+.info-job-document__header-client p {
   margin: 0 0 2.5mm;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 1px;
 }
 
-.info-job-document__client p:last-child {
+.info-job-document__header-client p:last-child {
   margin-bottom: 0;
 }
 
 .info-job-document__ref-box {
   width: 100%;
   box-sizing: border-box;
-  border: 1.5px solid var(--ijs-border);
+  border: var(--ijs-line);
   padding: 2.5mm 3mm;
   font-size: 10.5pt;
 }
@@ -86,14 +100,24 @@
 .info-job-document__ref-title {
   font-weight: 700;
   font-size: 12pt;
-  text-align: center;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 1px;
+  margin-bottom: 5mm;
 }
 
-.info-job-document__ref-date {
-  text-align: center;
+.info-job-document__ref-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3mm;
+  font-weight: 400;
   font-size: 10.5pt;
+}
+
+.info-job-document__ref-row-value {
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .info-job-document__issuer-name {
@@ -102,66 +126,112 @@
   font-size: 10.5pt;
 }
 
-.info-job-document__ref-contact {
-  text-align: right;
-  font-size: 10.5pt;
-}
-
-.info-job-document__ref-contact-label {
-  font-weight: 700;
-}
-
 .info-job-document__issuer-phone {
-  font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 1px;
+}
+
+/* ── Items table + attached summary ── */
+.info-job-document__table-block {
+  margin-bottom: 4mm;
 }
 
 .info-job-document__table {
   width: 100%;
   border-collapse: collapse;
+  border-spacing: 0;
   table-layout: fixed;
-  margin-bottom: 4mm;
+  margin-bottom: 0;
 }
 
+/* table-row-group, not table-header-group — the latter makes browsers (and native
+   Ctrl+P print) automatically repeat this section on every printed page. The header
+   should appear exactly once, on page 1 only. */
+.info-job-document__table thead {
+  display: table-row-group;
+}
+
+.info-job-document__col-code {
+  width: var(--col-code);
+}
+
+.info-job-document__col-libelle {
+  width: var(--col-libelle);
+}
+
+.info-job-document__col-qte {
+  width: var(--col-qte);
+}
+
+.info-job-document__col-unit {
+  width: var(--col-unit);
+}
+
+.info-job-document__col-total {
+  width: var(--col-total);
+}
+
+/* Every grid line is declared by exactly ONE cell (the cell to its right/below), never by
+   both neighbors. With border-collapse a real browser would merge duplicate declarations
+   into one line anyway, but html2canvas (used for the "Download PDF" capture) doesn't fully
+   replicate that merge — it can paint both cells' strokes with a slight sub-pixel offset,
+   which reads as some lines being thicker/darker than others in the exported PDF even
+   though the browser preview looks uniform. Single-declaration avoids that class of bug
+   entirely, in both the preview and the export. */
 .info-job-document__table th,
 .info-job-document__table td {
-  border: 1.5px solid var(--ijs-border);
-  padding: 1.8mm 2mm;
+  border-right: var(--ijs-line);
+  padding: 2.5mm 3mm;
   vertical-align: top;
+  box-sizing: border-box;
+}
+
+.info-job-document__table th:first-child,
+.info-job-document__table td:first-child {
+  border-left: var(--ijs-line);
 }
 
 .info-job-document__table th {
+  border-top: var(--ijs-line);
   font-weight: 700;
   text-align: center;
   font-size: 10pt;
   vertical-align: middle;
+  line-height: 1.2;
+  background: #ffffff;
+  /* Stronger separator between the header row and the body. */
+  border-bottom: var(--ijs-line-strong);
 }
 
-.info-job-document__table th:nth-child(1),
-.info-job-document__table td:nth-child(1) {
-  width: 12%;
+.info-job-document__summary-gap {
+  border: none !important;
+  padding: 0;
 }
 
-.info-job-document__table th:nth-child(2),
-.info-job-document__table td:nth-child(2) {
-  width: 48%;
+.info-job-document__table tfoot td.info-job-document__total-label,
+.info-job-document__table tfoot td.info-job-document__total-value {
+  font-weight: 700;
+  vertical-align: middle;
+  border-bottom: var(--ijs-line);
 }
 
-.info-job-document__table th:nth-child(3),
-.info-job-document__table td:nth-child(3) {
-  width: 8%;
+/* The gap cell to its left has no border, so the label cell alone owns the totals box's
+   left edge. */
+.info-job-document__table tfoot td.info-job-document__total-label {
+  border-left: var(--ijs-line);
 }
 
-.info-job-document__table th:nth-child(4),
-.info-job-document__table td:nth-child(4),
-.info-job-document__table th:nth-child(5),
-.info-job-document__table td:nth-child(5) {
-  width: 16%;
+/* Only the first totals row owns the box's top edge — the spacer row's right-hand cells
+   stay open (see .spacer-price below), so nothing else could double it. */
+.info-job-document__table tfoot tr:first-child td.info-job-document__total-label,
+.info-job-document__table tfoot tr:first-child td.info-job-document__total-value {
+  border-top: var(--ijs-line);
 }
 
 .info-job-document__label-cell {
-  white-space: pre-wrap;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
   text-transform: uppercase;
   font-size: 10pt;
 }
@@ -171,29 +241,30 @@
   white-space: nowrap;
 }
 
+.info-job-document__qty {
+  text-align: center;
+}
+
 .info-job-document__spacer-row td {
   height: 32mm;
-  border-left: 1.5px solid var(--ijs-border);
-  border-right: 1.5px solid var(--ijs-border);
-  border-top: none;
-  border-bottom: none;
+}
+
+/* Left zone: vertical guides + bottom line flush with summary top */
+.info-job-document__spacer-row td:nth-child(-n + 3) {
+  border-bottom: var(--ijs-line);
+}
+
+/* Right zone stays open above summary — the totals box's own top border (added above)
+   closes it instead, so nothing here doubles it. */
+
+.info-job-document--delivery .info-job-document__spacer-row td.info-job-document__spacer-price {
+  border-bottom: var(--ijs-line);
 }
 
 .info-job-document__section-row td {
   font-weight: 700;
-  background: #f8fafc;
 }
 
-.info-job-document__total-label {
-  font-weight: 700;
-  text-align: left;
-  vertical-align: middle;
-}
-
-.info-job-document__total-value {
-  font-weight: 700;
-  vertical-align: middle;
-}
 
 .info-job-document__total-ttc {
   font-size: 11.5pt;
@@ -217,10 +288,8 @@
 }
 
 .info-job-document__footer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  margin-top: auto;
+  flex-shrink: 0;
   background: var(--ijs-blue);
   color: #ffffff;
   font-size: 8.5pt;
@@ -233,15 +302,71 @@
 .info-job-document--export {
   min-height: auto !important;
   height: auto !important;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
 }
 
 .info-job-document--export .info-job-document__footer {
   position: static;
-  margin-top: 6mm;
+  margin-top: 16mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.info-job-document--export .info-job-document__words {
+  margin-bottom: 6mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Guarantees breathing room before the footer even when there's no amount-in-words
+   section (delivery notes, zero-amount documents) between the totals box and the footer. */
+.info-job-document--export .info-job-document__table-block {
+  margin-bottom: 10mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.info-job-document--export .info-job-document__table tfoot,
+.info-job-document--export .info-job-document__spacer-row {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .info-job-document--export .info-job-document__spacer-row td {
   height: 12mm;
+}
+
+/* PDF capture: tighten row spacing for html2canvas's font metrics. Border sides come
+   entirely from the base th/td rules above (border-right + first-child border-left) —
+   deliberately not redeclared here. An earlier version re-declared both border-left AND
+   border-right on every cell, which meant two adjacent cells each painted a stroke at the
+   same column boundary; html2canvas doesn't merge that the way a browser's native
+   border-collapse does, so it rendered as inconsistently thick/dark lines in the exported
+   PDF despite looking fine in the live preview. */
+.info-job-document--export .info-job-document__table tbody tr:not(.info-job-document__spacer-row) td {
+  padding-top: 0.5mm;
+  padding-bottom: 0.5mm;
+  line-height: 1.12;
+}
+
+.info-job-document--export tr[data-pdf-page-break] td {
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 0 !important;
+  font-size: 0 !important;
+}
+
+.info-job-document--export .info-job-document__pdf-page-pad {
+  display: block;
+  width: 100%;
+  background: #ffffff;
+}
+
+.info-job-document--export .info-job-document__logo {
+  display: block;
+  visibility: visible;
 }
 
 @media print {
@@ -272,6 +397,22 @@
     min-height: auto !important;
     height: auto !important;
     page-break-after: auto;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .info-job-document__table tr,
+  .info-job-document__table td,
+  .info-job-document__table th {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .info-job-document__table tfoot,
+  .info-job-document__words,
+  .info-job-document__footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .info-job-document__footer {
@@ -279,6 +420,7 @@
     margin-top: 6mm;
   }
 
+  .info-job-document--export .info-job-document__spacer-row td,
   .info-job-document__spacer-row td {
     height: 12mm;
   }

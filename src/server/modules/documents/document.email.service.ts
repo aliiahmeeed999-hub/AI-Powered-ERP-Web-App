@@ -4,6 +4,7 @@ import { mapInvoice } from "../../lib/mappers.js";
 import { getSettings } from "../settings/settings.service.js";
 import { buildDocumentEmailHtml, sendEmailWithRetry } from "../../lib/email/email.service.js";
 import { generateDocumentPdf, type PdfLineItem } from "../../lib/documents/pdfGenerator.js";
+import { companyOverridesFromSettings } from "../../lib/documents/documentFormatting.js";
 import { logActivity } from "../../lib/activityLog.js";
 import { createNotification } from "../notifications/notification.service.js";
 
@@ -41,6 +42,7 @@ async function sendDocumentEmail(params: {
   pdfData: {
     type: string;
     date: string;
+    dueDate?: string;
     lineItems: PdfLineItem[];
     amountHT: number;
     amountTTC: number;
@@ -67,7 +69,9 @@ async function sendDocumentEmail(params: {
     id: params.documentId,
     client: params.clientName,
     date: params.pdfData.date,
+    dueDate: params.pdfData.dueDate,
     companyName,
+    company: companyOverridesFromSettings(settings),
     lineItems: params.pdfData.lineItems,
     amountHT: params.pdfData.amountHT,
     amountTTC: params.pdfData.amountTTC,
@@ -108,6 +112,7 @@ export async function sendInvoiceReminderByEmail(organizationId: string, id: str
     pdfData: {
       type: "FACTURE",
       date: invoice.date,
+      dueDate: invoice.dueDate ?? undefined,
       lineItems: parseLineItems(invoice.lineItems),
       amountHT: invoice.amountHt ?? Math.round((invoice.total / (1 + (invoice.vatRate ?? 0.2))) * 100) / 100,
       amountTTC: invoice.total,

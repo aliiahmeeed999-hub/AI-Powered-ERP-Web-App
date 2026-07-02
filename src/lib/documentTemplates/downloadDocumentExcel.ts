@@ -20,15 +20,11 @@ import {
   type StoredLineItem,
 } from "./lineItems";
 import { amountToFrenchWords } from "./numberToFrench";
+import { DOCUMENT_TABLE_EXCEL_WIDTHS } from "./documentTableLayout";
 
 const FONT = "Arial";
 const BORDER_COLOR: ExcelJS.Color = { argb: "FF111111" };
 const IJS_BLUE: ExcelJS.Color = { argb: "FF4A86E8" };
-const SECTION_FILL: ExcelJS.Fill = {
-  type: "pattern",
-  pattern: "solid",
-  fgColor: { argb: "FFF8FAFC" },
-};
 
 /** French-style amounts: 4 999,90 */
 const AMOUNT_FORMAT = "#\\ ##0,00";
@@ -45,10 +41,6 @@ const COL = {
 const LOGO_END_ROW = 3;
 const META_START_ROW = 5;
 
-// A4 portrait printable height is limited; we approximate pagination by points.
-// Excel row height is in points (default ~15). We break before rows overflow.
-const PAGE_CONTENT_HEIGHT_PT = 760;
-
 let logoBufferPromise: Promise<ArrayBuffer> | null = null;
 
 type RefLinePart = {
@@ -63,7 +55,7 @@ type RefLine = {
   bold?: boolean;
   underline?: boolean | "single";
   size?: number;
-  align?: "center" | "right";
+  align?: "left" | "center" | "right";
 };
 
 function rowHeightForFont(size: number, underline = false, lines = 1): number {
@@ -95,6 +87,7 @@ async function loadLogoBuffer(): Promise<ArrayBuffer> {
   return logoBufferPromise;
 }
 
+
 function mediumBorder(): Partial<ExcelJS.Borders> {
   return {
     top: { style: "medium", color: BORDER_COLOR },
@@ -104,56 +97,27 @@ function mediumBorder(): Partial<ExcelJS.Borders> {
   };
 }
 
-function thinBorder(): Partial<ExcelJS.Borders> {
-  return {
-    top: { style: "thin", color: BORDER_COLOR },
-    left: { style: "thin", color: BORDER_COLOR },
-    bottom: { style: "thin", color: BORDER_COLOR },
-    right: { style: "thin", color: BORDER_COLOR },
-  };
-}
-
-function sideBorder(): Partial<ExcelJS.Borders> {
-  return {
-    left: { style: "medium", color: BORDER_COLOR },
-    right: { style: "medium", color: BORDER_COLOR },
-  };
-}
-
 function setBorder(cell: ExcelJS.Cell, borders: Partial<ExcelJS.Borders>) {
   cell.border = borders;
 }
 
-function tableCellBorder(params: {
-  row: number;
-  col: number;
-  topRow: number;
-  bottomRow: number;
-  headerRow: number;
-}): Partial<ExcelJS.Borders> {
-  const { row, col, topRow, bottomRow, headerRow } = params;
-  const isTop = row === topRow;
-  const isBottom = row === bottomRow;
-  const isLeft = col === COL.CODE;
-  const isRight = col === COL.TOTAL;
+function tableCellBorder(params: { row: number; col: number; headerRow: number }): Partial<ExcelJS.Borders> {
+  const { row, headerRow } = params;
+  const isHeader = row === headerRow;
 
-  const border: Partial<ExcelJS.Borders> = {
-    top: { style: "thin", color: BORDER_COLOR },
-    left: { style: "thin", color: BORDER_COLOR },
-    bottom: { style: "thin", color: BORDER_COLOR },
-    right: { style: "thin", color: BORDER_COLOR },
+  if (!isHeader) {
+    return {
+      left: { style: "medium", color: BORDER_COLOR },
+      right: { style: "medium", color: BORDER_COLOR },
+    };
+  }
+
+  return {
+    top: { style: "medium", color: BORDER_COLOR },
+    left: { style: "medium", color: BORDER_COLOR },
+    bottom: { style: "medium", color: BORDER_COLOR },
+    right: { style: "medium", color: BORDER_COLOR },
   };
-
-  // Outer frame: medium
-  if (isTop) border.top = { style: "medium", color: BORDER_COLOR };
-  if (isBottom) border.bottom = { style: "medium", color: BORDER_COLOR };
-  if (isLeft) border.left = { style: "medium", color: BORDER_COLOR };
-  if (isRight) border.right = { style: "medium", color: BORDER_COLOR };
-
-  // Header row separator: medium bottom
-  if (row === headerRow) border.bottom = { style: "medium", color: BORDER_COLOR };
-
-  return border;
 }
 
 function setFont(cell: ExcelJS.Cell, options: Partial<ExcelJS.Font> & { size?: number }) {
@@ -213,7 +177,28 @@ function formatLabelForExcel(label: string): string {
   return label.replace(/\t/g, "  ").toUpperCase();
 }
 
-function writeAmountCell(cell: ExcelJS.Cell, value: number | null | undefined, emphasize = false) {
+/** Characters-per-line estimate for the LIBELLE column (48 width units, 10pt Arial,
+ * uppercased — uppercase glyphs run wider, so this deliberately underestimates capacity
+ * rather than risk clipping wrapped text under a too-short row). */
+const LIBELLE_CHARS_PER_LINE = 42;
+
+/** Estimates how many display lines LIBELLE text will actually wrap onto in Excel, so the
+ * row height we set matches what Excel will render instead of just counting literal "\n"
+ * characters (which misses ordinary long text that wraps with no explicit line break). */
+function estimateWrappedLineCount(text: string, charsPerLine = LIBELLE_CHARS_PER_LINE): number {
+  const segments = text.split("\n");
+  return segments.reduce((total, segment) => {
+    const trimmed = segment.trim();
+    return total + (trimmed ? Math.max(1, Math.ceil(trimmed.length / charsPerLine)) : 1);
+  }, 0);
+}
+
+function writeAmountCell(
+  cell: ExcelJS.Cell,
+  value: number | null | undefined,
+  options: { emphasize?: boolean; size?: number } = {},
+) {
+  const { emphasize = false, size = emphasize ? 11.5 : 11 } = options;
   if (value == null || Number.isNaN(value)) {
     cell.value = "";
   } else if (value === 0) {
@@ -223,19 +208,13 @@ function writeAmountCell(cell: ExcelJS.Cell, value: number | null | undefined, e
     cell.value = value;
     cell.numFmt = AMOUNT_FORMAT;
   }
-  cell.alignment = { horizontal: "right", vertical: "top", wrapText: true };
-  setFont(cell, { bold: emphasize, size: emphasize ? 11.5 : 11 });
+  // Numeric columns never wrap — only LIBELLE does.
+  cell.alignment = { horizontal: "right", vertical: "middle", wrapText: false };
+  setFont(cell, { bold: emphasize, size });
 }
 
 function configureSheetLayout(sheet: ExcelJS.Worksheet) {
-  sheet.columns = [
-    { width: 10.5 },
-    { width: 44 },
-    { width: 7.5 },
-    // Wider right block to avoid clipping long city/date strings.
-    { width: 18.5 },
-    { width: 18.5 },
-  ];
+  sheet.columns = DOCUMENT_TABLE_EXCEL_WIDTHS.map((width) => ({ width }));
 }
 
 function addLeftLogo(
@@ -317,12 +296,12 @@ function writeRefBox(
         });
       }
 
-      const alignRight = line.align === "right";
+      const horizontal = line.align ?? "center";
       cell.alignment = {
-        horizontal: alignRight ? "right" : "center",
+        horizontal,
         vertical: "middle",
         wrapText: false,
-        shrinkToFit: !alignRight,
+        shrinkToFit: horizontal !== "center",
       };
     });
     sheet.getRow(row).height = rowHeightForFont(
@@ -337,8 +316,8 @@ function writeRefBox(
     for (let c = COL.UNIT; c <= COL.TOTAL; c += 1) {
       const cell = sheet.getCell(r, c);
       cell.border = {
-        top: { style: r === boxStart ? "medium" : "thin", color: BORDER_COLOR },
-        bottom: { style: r === boxEnd ? "medium" : "thin", color: BORDER_COLOR },
+        top: { style: r === boxStart ? "medium" : "none", color: BORDER_COLOR },
+        bottom: { style: r === boxEnd ? "medium" : "none", color: BORDER_COLOR },
         left: { style: "medium", color: BORDER_COLOR },
         right: { style: "medium", color: BORDER_COLOR },
       };
@@ -357,15 +336,25 @@ function buildRefLines(
   issuerPhone: string,
 ): RefLine[] {
   const lines: RefLine[] = [
-    { text: documentRef, bold: true, underline: "single", size: 12, align: "center" },
-    { text: `${issuerCity}.  LE: ${documentDate}`, size: 10.5, align: "center" },
+    { text: documentRef, bold: true, underline: "single", size: 12, align: "left" },
+    {
+      parts: [{ text: `${issuerCity}.  ` }, { text: `LE: ${documentDate}`, bold: true }],
+      size: 10.5,
+      align: "right",
+    },
     ...(data.type === "invoice" && data.dueDate
-      ? [{ text: `ÉCHÉANCE: ${formatDocumentDate(data.dueDate)}`, size: 10.5, align: "center" as const }]
+      ? [
+          {
+            parts: [{ text: "ÉCHÉANCE  " }, { text: formatDocumentDate(data.dueDate), bold: true }],
+            size: 10.5,
+            align: "right" as const,
+          },
+        ]
       : []),
     { text: issuerContact, bold: true, size: 10.5, align: "right" },
     {
       parts: [
-        { text: "CANTACT. ", bold: true },
+        { text: "CONTACT.  " },
         { text: issuerPhone, bold: true, underline: "single" },
       ],
       size: 10.5,
@@ -396,16 +385,20 @@ function writeTableHeader(sheet: ExcelJS.Worksheet, row: number) {
   sheet.getRow(row).height = 34;
 }
 
+/** Every cell in a line-item row shares the same font size (10) and only differs in
+ * horizontal alignment (per column) and bold (section rows) — kept in one place so no
+ * column can accidentally drift to a different font/size than the others. */
 function writeLineItemRow(sheet: ExcelJS.Worksheet, row: number, item: DocumentLineItem) {
   const codeCell = sheet.getCell(row, COL.CODE);
   codeCell.value = item.code ?? "";
-  codeCell.alignment = { horizontal: "center", vertical: "top", wrapText: true };
+  // Numeric/short columns never wrap — only LIBELLE does.
+  codeCell.alignment = { horizontal: "center", vertical: "middle", wrapText: false };
+  setFont(codeCell, { size: 10, bold: item.isSection });
 
   const labelCell = sheet.getCell(row, COL.LIBELLE);
   labelCell.value = formatLabelForExcel(item.label);
-  labelCell.alignment = { horizontal: "left", vertical: "top", wrapText: true };
+  labelCell.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
   setFont(labelCell, { size: 10, bold: item.isSection });
-  if (item.isSection) labelCell.fill = SECTION_FILL;
 
   const qtyCell = sheet.getCell(row, COL.QTE);
   if (item.quantity != null) {
@@ -414,47 +407,39 @@ function writeLineItemRow(sheet: ExcelJS.Worksheet, row: number, item: DocumentL
   } else {
     qtyCell.value = "";
   }
-  qtyCell.alignment = { horizontal: "center", vertical: "top", wrapText: true };
+  qtyCell.alignment = { horizontal: "center", vertical: "middle", wrapText: false };
+  setFont(qtyCell, { size: 10, bold: item.isSection });
 
   const unitCell = sheet.getCell(row, COL.UNIT);
-  writeAmountCell(unitCell, item.unitPrice ?? null);
+  writeAmountCell(unitCell, item.unitPrice ?? null, { size: 10 });
 
   const totalCell = sheet.getCell(row, COL.TOTAL);
-  writeAmountCell(totalCell, item.total ?? null);
+  writeAmountCell(totalCell, item.total ?? null, { size: 10 });
 }
 
-function writeSpacerRow(sheet: ExcelJS.Worksheet, row: number) {
-  // Empty space inside the table should keep the outer frame
-  for (let col = COL.CODE; col <= COL.TOTAL; col += 1) {
-    const cell = sheet.getCell(row, col);
-    cell.value = "";
-    cell.alignment = { horizontal: "left", vertical: "top" };
-    // Borders are applied later once we know table bottom row
-  }
-  sheet.getRow(row).height = 110;
-}
 
-function writeTotalRow(
+function writeAttachedSummaryRow(
   sheet: ExcelJS.Worksheet,
   row: number,
   label: string,
   amount: number,
   emphasize = false,
 ) {
-  mergeAndStyle(sheet, row, COL.CODE, row, COL.QTE, (cell) => {
-    cell.value = "";
-    setBorder(cell, mediumBorder());
-  });
+  sheet.mergeCells(row, COL.CODE, row, COL.QTE);
+  const gapCell = sheet.getCell(row, COL.CODE);
+  gapCell.value = "";
+  gapCell.border = {};
 
   const labelCell = sheet.getCell(row, COL.UNIT);
   labelCell.value = label;
   labelCell.alignment = { horizontal: "left", vertical: "middle" };
   setFont(labelCell, { bold: true, size: emphasize ? 11.5 : 11 });
-  setBorder(labelCell, mediumBorder());
+  labelCell.border = mediumBorder();
 
   const valueCell = sheet.getCell(row, COL.TOTAL);
-  writeAmountCell(valueCell, amount, emphasize);
-  setBorder(valueCell, mediumBorder());
+  writeAmountCell(valueCell, amount, { emphasize });
+  valueCell.border = mediumBorder();
+
   sheet.getRow(row).height = rowHeightForFont(emphasize ? 11.5 : 11, emphasize);
 }
 
@@ -471,7 +456,7 @@ export async function buildDocumentWorkbook(
   const clientIce = data.clientIce?.trim() || company.defaultClientIce?.trim() || "";
   const footerText = buildDocumentFooter(company);
   const issuerCity = DOCUMENT_ISSUER_DEFAULTS.city;
-  const issuerContact = DOCUMENT_ISSUER_DEFAULTS.contact;
+  const issuerContact = company.defaultContact?.trim() || DOCUMENT_ISSUER_DEFAULTS.contact;
   const issuerPhone = formatContactPhone(DOCUMENT_ISSUER_DEFAULTS.phone);
   const vatPercentLabel = Number.isInteger(vatRate * 100)
     ? String(vatRate * 100)
@@ -511,87 +496,60 @@ export async function buildDocumentWorkbook(
   tableStartRow = Math.max(clientEnd, refEnd) + 2;
 
   let row = tableStartRow;
-  const applyTableBordersForSegment = (segmentHeaderRow: number, segmentBottomRow: number) => {
-    for (let r = segmentHeaderRow; r <= segmentBottomRow; r += 1) {
+  const applyTableBorders = (bottomRow: number) => {
+    for (let r = tableStartRow; r <= bottomRow; r += 1) {
       for (let c = COL.CODE; c <= COL.TOTAL; c += 1) {
         const cell = sheet.getCell(r, c);
-        cell.border = tableCellBorder({
-          row: r,
-          col: c,
-          topRow: segmentHeaderRow,
-          bottomRow: segmentBottomRow,
-          headerRow: segmentHeaderRow,
-        });
+        cell.border = tableCellBorder({ row: r, col: c, headerRow: tableStartRow });
       }
     }
   };
 
-  // Write a paginated table that continues on the next page without cutting.
-  let segmentHeaderRow = row;
-  writeTableHeader(sheet, segmentHeaderRow);
+  // One header row, written once, followed by every line item with no manual page
+  // breaks or re-inserted header — Excel's own print engine (fitToWidth:1,
+  // fitToHeight:0 in pageSetup above) paginates a tall table across pages on its own
+  // when printed, without needing a duplicate header anywhere in the worksheet data.
+  writeTableHeader(sheet, tableStartRow);
   row += 1;
-
-  let pageUsedHeight = (sheet.getRow(segmentHeaderRow).height ?? 15) as number;
-  let segmentBottomRow = segmentHeaderRow;
 
   for (const item of lineItems) {
-    const lineCount = Math.max(1, item.label.split("\n").length);
-    const nextHeight = rowHeightForFont(10, false, lineCount);
-
-    // If the next row won't fit on this page, close the segment and start a new one.
-    if (pageUsedHeight + nextHeight > PAGE_CONTENT_HEIGHT_PT) {
-      applyTableBordersForSegment(segmentHeaderRow, segmentBottomRow);
-      sheet.getRow(row).addPageBreak();
-
-      // New page segment header
-      segmentHeaderRow = row;
-      writeTableHeader(sheet, segmentHeaderRow);
-      row += 1;
-      pageUsedHeight = (sheet.getRow(segmentHeaderRow).height ?? 15) as number;
-      segmentBottomRow = segmentHeaderRow;
-    }
-
+    // Estimated from actual wrapping, not just literal "\n" count, so ordinary long
+    // descriptions that Excel wraps get a correctly taller row instead of being clipped
+    // to a 1-line-tall row while short descriptions stay at the standard height.
+    const lineCount = estimateWrappedLineCount(formatLabelForExcel(item.label));
     writeLineItemRow(sheet, row, item);
-    sheet.getRow(row).height = nextHeight;
-    pageUsedHeight += nextHeight;
-    segmentBottomRow = row;
+    sheet.getRow(row).height = rowHeightForFont(10, false, lineCount);
     row += 1;
   }
 
-  // Spacer row should also not be cut; if it doesn't fit, move it to next page.
-  const spacerHeight = 110;
-  if (pageUsedHeight + spacerHeight > PAGE_CONTENT_HEIGHT_PT) {
-    applyTableBordersForSegment(segmentHeaderRow, segmentBottomRow);
-    sheet.getRow(row).addPageBreak();
-    segmentHeaderRow = row;
-    writeTableHeader(sheet, segmentHeaderRow);
-    row += 1;
-    pageUsedHeight = (sheet.getRow(segmentHeaderRow).height ?? 15) as number;
-    segmentBottomRow = segmentHeaderRow;
+  // No reserved/fixed-height spacer row — the table ends exactly at the last item, and
+  // totals (or, for delivery notes, the table's own bottom edge) follow immediately.
+  const lastItemRow = row - 1;
+  applyTableBorders(lastItemRow);
+  for (let col = COL.CODE; col <= COL.TOTAL; col += 1) {
+    const cell = sheet.getCell(lastItemRow, col);
+    const existing = cell.border ?? {};
+    cell.border = {
+      ...existing,
+      bottom: { style: "medium", color: BORDER_COLOR },
+    };
   }
 
-  const spacerRow = row;
-  writeSpacerRow(sheet, spacerRow);
-  sheet.getRow(spacerRow).height = spacerHeight;
-  pageUsedHeight += spacerHeight;
-  segmentBottomRow = spacerRow;
-  row += 1;
-
-  // Close final segment borders including spacer row
-  applyTableBordersForSegment(segmentHeaderRow, segmentBottomRow);
-
-  writeTotalRow(sheet, row, "TOTAL HT", totalHT);
-  row += 1;
-  writeTotalRow(sheet, row, `TVA ${vatPercentLabel}%`, vat);
-  row += 1;
-  writeTotalRow(sheet, row, "TOTAL TTC", totalTTC, true);
+  if (!isDeliveryNote) {
+    writeAttachedSummaryRow(sheet, row, "TOTAL HT", totalHT);
+    row += 1;
+    writeAttachedSummaryRow(sheet, row, `TVA ${vatPercentLabel}%`, vat);
+    row += 1;
+    writeAttachedSummaryRow(sheet, row, "TOTAL TTC", totalTTC, true);
+    row += 1;
+  }
   row += 2;
 
   if (!isDeliveryNote && totalTTC > 0) {
     const closingLabel =
       data.type === "invoice"
         ? "Arrêter la présente facture à la somme de :"
-        : "Arrêter le présent devis à la somme de :";
+        : "Arrêter le présent devis a la somme de :";
 
     mergeAndStyle(sheet, row, COL.CODE, row, COL.TOTAL, (cell) => {
       cell.value = closingLabel;
