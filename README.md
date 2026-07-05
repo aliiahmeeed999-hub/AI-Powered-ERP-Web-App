@@ -101,6 +101,69 @@ Copiez `.env.example` vers `.env` et renseignez au minimum :
 
 > **Important :** ne commitez jamais le fichier `.env` contenant vos clés secrètes.
 
+## Déploiement sur Railway
+
+Ce projet inclut un `Dockerfile` prêt pour Railway (frontend + API + migrations Prisma).
+
+### 1. Créer le projet Railway
+
+1. Connectez [Railway](https://railway.com) à GitHub et créez un **New Project → Deploy from GitHub repo**.
+2. Sélectionnez `AI-Powered-ERP-Web-App` (branche `main`).
+3. Railway détecte `railway.toml` et build via Docker.
+
+### 2. Ajouter PostgreSQL
+
+1. Dans le projet Railway : **+ New → Database → PostgreSQL**.
+2. Ouvrez le service PostgreSQL → **Connect** → **Add reference** sur votre service web.
+3. Railway injecte automatiquement `DATABASE_URL`.
+
+### 3. Variables d'environnement (service web)
+
+| Variable | Obligatoire | Exemple |
+|----------|-------------|---------|
+| `NODE_ENV` | Oui | `production` |
+| `DATABASE_URL` | Oui | *(référence PostgreSQL)* |
+| `JWT_SECRET` | Oui | chaîne aléatoire 32+ caractères |
+| `JWT_REFRESH_SECRET` | Oui | autre chaîne 32+ caractères |
+| `SMTP_HOST` | Oui | `smtp.gmail.com` |
+| `SMTP_PORT` | Oui | `587` |
+| `SMTP_USER` | Oui | votre email SMTP |
+| `SMTP_PASSWORD` | Oui | mot de passe application |
+| `SMTP_FROM` | Oui | `noreply@infojob.ma` |
+| `OPENAI_API_KEY` | Non | clé OpenAI (saisie magique) |
+| `OPENAI_MODEL` | Non | `gpt-4o-mini` |
+| `LOG_LEVEL` | Non | `info` |
+
+> Railway définit `PORT` automatiquement — ne le forcez pas à `3001`.
+
+### 4. Volume pour les uploads (recommandé)
+
+Les fichiers uploadés (logos, pièces jointes) sont stockés dans `storage/uploads`.
+
+1. Service web → **Settings → Volumes → Add volume**
+2. Mount path : `/app/storage/uploads`
+
+Sans volume, les fichiers disparaissent à chaque redéploiement.
+
+### 5. Premier déploiement
+
+Après le premier build réussi :
+
+```bash
+# CLI Railway (optionnel)
+npm i -g @railway/cli
+railway login
+railway link
+railway run npm run db:seed
+```
+
+Compte démo après seed : `admin@infojob.ma` / `Admin123!`
+
+### 6. Vérification
+
+- Santé API : `https://votre-app.up.railway.app/api/health`
+- Application : `https://votre-app.up.railway.app`
+
 ## Licence
 
 Projet privé — INFO JOB SERVICE.
