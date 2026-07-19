@@ -1,7 +1,13 @@
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma.js";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+const currentDir = dirname(fileURLToPath(import.meta.url));
+const defaultFixturePath = resolve(currentDir, "../../../../server/data/db.json");
 
 /** First devis number issued when no prior devis exists (→ DEVIS 0225-YY). */
 export const DEV_SEQUENCE_START = 225;
@@ -37,16 +43,36 @@ function formatDocumentId(prefix: string, value: number, yearShort: string): str
   return `${prefix}-${year}-${String(value).padStart(3, "0")}`;
 }
 
+async function getLegacyFixtureSequenceNumbers(): Promise<number[]> {
+  const fixturePath = process.env.DOCUMENTS_FIXTURE_PATH ?? defaultFixturePath;
+
+  try {
+    const content = await readFile(fixturePath, "utf8");
+    const data = JSON.parse(content) as { quotes?: Array<{ id?: string }> };
+    const ids = data.quotes?.map((quote) => quote.id).filter((id): id is string => typeof id === "string") ?? [];
+
+    return ids
+      .map((id) => parseQuoteSequenceFromId(id))
+      .filter((sequence): sequence is number => sequence != null);
+  } catch {
+    return [];
+  }
+}
+
 async function getMaxQuoteSequenceNumber(organizationId: string, db: DbClient): Promise<number> {
   const quotes = await db.quote.findMany({
     where: { organizationId },
     select: { id: true },
   });
 
+  const sequences = [
+    ...quotes.map(({ id }) => parseQuoteSequenceFromId(id)).filter((sequence): sequence is number => sequence != null),
+    ...(await getLegacyFixtureSequenceNumbers()),
+  ];
+
   let max = 0;
-  for (const { id } of quotes) {
-    const sequence = parseQuoteSequenceFromId(id);
-    if (sequence != null && sequence > max) {
+  for (const sequence of sequences) {
+    if (sequence > max) {
       max = sequence;
     }
   }
