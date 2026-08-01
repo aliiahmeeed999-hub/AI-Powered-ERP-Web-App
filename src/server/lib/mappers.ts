@@ -29,10 +29,11 @@ export function mapClient(row: Client) {
 export function mapProduct(row: Product) {
   return {
     id: row.id,
+    code: row.code,
     name: row.name,
     description: row.description,
     category: row.category,
-    price: formatAmountMad(row.price),
+    price: row.price != null ? formatAmountMad(row.price) : null,
     priceValue: row.price,
   };
 }

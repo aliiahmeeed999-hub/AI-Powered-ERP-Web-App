@@ -1,15 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+import { Combobox } from "../ui/combobox";
 import {
   computeLineItemTotal,
   createEmptyLineItem,
@@ -42,13 +37,25 @@ export function DocumentLineItemsEditor({
 }: DocumentLineItemsEditorProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [catalogValue, setCatalogValue] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState(false);
+
+  const loadCatalog = useCallback(() => {
+    setCatalogLoading(true);
+    setCatalogError(false);
+    fetchProducts()
+      .then((data) => setProducts(data.products))
+      .catch(() => {
+        setCatalogError(true);
+        toast.error("Impossible de charger le catalogue produits");
+      })
+      .finally(() => setCatalogLoading(false));
+  }, []);
 
   useEffect(() => {
     if (!showCatalog) return;
-    fetchProducts()
-      .then((data) => setProducts(data.products))
-      .catch(() => setProducts([]));
-  }, [showCatalog]);
+    loadCatalog();
+  }, [showCatalog, loadCatalog]);
 
   const totalHT = useMemo(
     () => items.reduce((sum, item) => sum + (item.total || 0), 0),
@@ -76,10 +83,23 @@ export function DocumentLineItemsEditor({
     onChange(items.filter((_, i) => i !== index));
   };
 
+  const catalogOptions = useMemo(
+    () =>
+      products.map((product) => ({
+        value: product.id,
+        label: product.code ? `${product.code} — ${product.name}` : product.name,
+        keywords: `${product.code ?? ""} ${product.name} ${product.description ?? ""}`,
+      })),
+    [products],
+  );
+
   const addFromCatalog = (productId: string) => {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
     const unitPrice = product.priceValue ?? 0;
+    if (product.priceValue == null) {
+      toast.warning(`« ${product.name} » n'a pas de prix renseigné — saisissez-le manuellement`);
+    }
     onChange([
       ...items,
       {
@@ -172,21 +192,29 @@ export function DocumentLineItemsEditor({
           Ajouter une ligne
         </Button>
 
-        {showCatalog && products.length > 0 && (
-          <Select value={catalogValue} onValueChange={addFromCatalog} disabled={disabled}>
-            <SelectTrigger className="w-full sm:w-[240px]">
-              <SelectValue placeholder="Ajouter depuis le catalogue" />
-            </SelectTrigger>
-            <SelectContent>
-              {products.map((product) => (
-                <SelectItem key={product.id} value={product.id}>
-                  {product.name}
-                  {product.description ? ` — ${product.description}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        {showCatalog ? (
+          catalogLoading ? (
+            <div className="flex h-9 w-full items-center gap-2 rounded-md border border-border px-3 text-sm text-muted-foreground sm:w-[280px]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Chargement du catalogue...
+            </div>
+          ) : catalogError ? (
+            <Button type="button" variant="outline" size="sm" onClick={loadCatalog} disabled={disabled}>
+              Échec du chargement du catalogue — Réessayer
+            </Button>
+          ) : products.length > 0 ? (
+            <Combobox
+              className="w-full sm:w-[280px]"
+              options={catalogOptions}
+              value={catalogValue}
+              onChange={addFromCatalog}
+              disabled={disabled}
+              placeholder="Ajouter depuis le catalogue"
+              searchPlaceholder="Rechercher par code ou nom..."
+              emptyText="Aucun produit trouvé."
+            />
+          ) : null
+        ) : null}
       </div>
     </div>
   );

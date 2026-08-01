@@ -71,6 +71,8 @@ router.post("/quotes/:id/convert", authorize(PERMISSIONS.DOCUMENTS_WRITE), async
   const target = (req.body?.target as string) ?? "order";
   if (target === "invoice") {
     res.status(201).json(await documentService.convertQuoteToInvoice(orgId, String(req.params.id), req.user!.id));
+  } else if (target === "delivery_note") {
+    res.status(201).json(await documentService.convertQuoteToDeliveryNote(orgId, String(req.params.id), req.user!.id));
   } else {
     res.status(201).json(await documentService.convertQuoteToOrder(orgId, String(req.params.id), req.user!.id));
   }

@@ -705,6 +705,42 @@ export async function convertQuoteToInvoice(organizationId: string, id: string, 
   return mapInvoice(row);
 }
 
+export async function convertQuoteToDeliveryNote(organizationId: string, id: string, userId?: string) {
+  const quote = await getQuote(organizationId, id);
+  if (!quote) throw new NotFoundError("Devis introuvable");
+
+  const client = await resolveClient(organizationId, quote.clientId);
+  const deliveryNoteId = await nextDocumentNumber(organizationId, "BL");
+  const row = await prisma.deliveryNote.create({
+    data: {
+      id: deliveryNoteId,
+      organizationId,
+      clientId: quote.clientId,
+      client: quote.client,
+      date: formatDateFr(),
+      driver: DEFAULT_DRIVER,
+      address: client.address ?? client.city ?? "Casablanca, Maroc",
+      status: "En préparation",
+      service: quote.service,
+      lineItems: (quote.lineItems ?? undefined) as Prisma.InputJsonValue | undefined,
+      aiGenerated: quote.aiGenerated,
+    },
+  });
+
+  if (userId) {
+    await logActivity({
+      organizationId,
+      userId,
+      action: "quote.converted_to_delivery_note",
+      entityType: "delivery_note",
+      entityId: deliveryNoteId,
+      metadata: { quoteId: id },
+    });
+  }
+
+  return mapDeliveryNote(row);
+}
+
 export async function listOrders(organizationId: string, search?: string) {
   const rows = await prisma.order.findMany({
     where: { organizationId, ...buildDocumentSearchFilter(search) },

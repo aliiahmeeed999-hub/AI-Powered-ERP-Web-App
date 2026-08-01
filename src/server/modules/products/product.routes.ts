@@ -9,6 +9,8 @@ import {
   createProductSchema,
   updateProductSchema,
   productSearchSchema,
+  importPreviewSchema,
+  importApplySchema,
 } from "./product.dto.js";
 import * as productService from "./product.service.js";
 
@@ -33,6 +35,27 @@ router.post(
   asyncHandler(async (req, res) => {
     const orgId = requireOrganizationId(req.user!.organizationId);
     res.json(await productService.syncCatalogFromFile(orgId));
+  }),
+);
+
+router.post(
+  "/import/preview",
+  authorize(PERMISSIONS.PRODUCTS_WRITE),
+  validateBody(importPreviewSchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    const { rows } = req.body as { rows: { code: string; name: string; price?: number | null }[] };
+    res.json(await productService.previewProductCodeImport(orgId, rows));
+  }),
+);
+
+router.post(
+  "/import/apply",
+  authorize(PERMISSIONS.PRODUCTS_WRITE),
+  validateBody(importApplySchema),
+  asyncHandler(async (req, res) => {
+    const orgId = requireOrganizationId(req.user!.organizationId);
+    res.json(await productService.applyProductCodeImport(orgId, req.body));
   }),
 );
 

@@ -241,16 +241,18 @@ model Client {
 model Product {
   id             String   @id @default(uuid())
   organizationId String   @map("organization_id")
+  code           String?
   name           String
   description    String?
   category       String
-  price          Float
+  price          Float?
   stock          String   @default("Illimité")
   status         String   @default("Actif")
   createdAt      DateTime @default(now()) @map("created_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, code])
   @@index([organizationId])
   @@map("products")
 }

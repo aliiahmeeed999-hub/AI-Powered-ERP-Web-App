@@ -3,10 +3,11 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 export interface CatalogItem {
+  code?: string;
   name: string;
   description?: string;
   category: string;
-  price: number;
+  price?: number | null;
   stock?: string;
   status?: string;
 }

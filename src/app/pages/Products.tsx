@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Plus, Package, Loader2, RefreshCw } from "lucide-react";
+import { Search, Plus, Package, Loader2, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -33,6 +33,7 @@ import {
 } from "../components/ui/alert-dialog";
 import { ClientRowActions } from "../components/clients/ClientRowActions";
 import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
+import { ImportProductCodesDialog } from "../components/products/ImportProductCodesDialog";
 import {
   createProduct,
   deleteProduct,
@@ -40,8 +41,10 @@ import {
   syncCatalogFromFile,
   updateProduct,
 } from "@/services/productService";
+import type { Product } from "@/types/products";
 
 const emptyForm = {
+  code: "",
   name: "",
   description: "",
   category: "",
@@ -62,6 +65,7 @@ export function Products() {
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
@@ -97,18 +101,19 @@ export function Products() {
   const openEdit = (product: Product) => {
     setEditTarget(product);
     setForm({
+      code: product.code ?? "",
       name: product.name,
       description: product.description ?? "",
       category: product.category,
-      price: String(product.priceValue ?? ""),
+      price: product.priceValue != null ? String(product.priceValue) : "",
     });
     setDialogOpen(true);
   };
 
   const handleSave = async () => {
-    const priceValue = parseFloat(form.price);
-    if (!form.name.trim() || !form.category.trim() || Number.isNaN(priceValue)) {
-      const message = "Nom, catégorie et prix requis";
+    const priceValue = form.price.trim() === "" ? null : parseFloat(form.price);
+    if (!form.name.trim() || !form.category.trim() || (priceValue !== null && Number.isNaN(priceValue))) {
+      const message = "Nom et catégorie requis, prix invalide";
       setError(message);
       toast.error(message);
       return;
@@ -117,6 +122,7 @@ export function Products() {
     setError(null);
     try {
       const payload = {
+        code: form.code.trim() || undefined,
         name: form.name.trim(),
         description: form.description.trim() || undefined,
         category: form.category.trim(),
@@ -191,6 +197,10 @@ export function Products() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <Upload className="w-4 h-4 mr-2" />
+            Importer codes produits
+          </Button>
           <Button
             variant="outline"
             onClick={() => void handleSyncCatalog()}
@@ -209,6 +219,12 @@ export function Products() {
           </Button>
         </div>
       </div>
+
+      <ImportProductCodesDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => void loadProducts(debouncedSearch)}
+      />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
@@ -257,6 +273,7 @@ export function Products() {
               <TableHeader>
                 <TableRow className="hover:bg-muted/40">
                   <TableHead className="erp-table-head-cell">Produit / Service</TableHead>
+                  <TableHead className="erp-table-head-cell">Code</TableHead>
                   <TableHead className="erp-table-head-cell min-w-[280px]">Description</TableHead>
                   <TableHead className="erp-table-head-cell">Catégorie</TableHead>
                   <TableHead className="erp-table-head-cell">Prix HT</TableHead>
@@ -274,13 +291,16 @@ export function Products() {
                         <span className="font-medium">{product.name}</span>
                       </div>
                     </TableCell>
+                    <TableCell className="px-4 py-3 text-sm text-muted-foreground">
+                      {product.code || "—"}
+                    </TableCell>
                     <TableCell className="max-w-md px-4 py-3 text-sm leading-relaxed whitespace-normal text-muted-foreground">
                       {product.description || "—"}
                     </TableCell>
                     <TableCell className="px-4 py-3">
                       <Badge variant="outline">{product.category}</Badge>
                     </TableCell>
-                    <TableCell className="px-4 py-3 font-semibold">{product.price}</TableCell>
+                    <TableCell className="px-4 py-3 font-semibold">{product.price ?? "—"}</TableCell>
                     <TableCell className="px-4 py-3 text-right">
                       <ClientRowActions
                         label={`Actions pour ${product.name}`}
@@ -315,7 +335,10 @@ export function Products() {
                   {product.description ? (
                     <p className="mt-2 text-sm text-muted-foreground line-clamp-3">{product.description}</p>
                   ) : null}
-                  <MobileRecordRow label="Prix HT" value={product.price} className="mt-3 border-t border-border pt-3" />
+                  <div className="mt-3 space-y-2 border-t border-border pt-3">
+                    {product.code ? <MobileRecordRow label="Code" value={product.code} /> : null}
+                    <MobileRecordRow label="Prix HT" value={product.price ?? "—"} />
+                  </div>
                 </MobileRecordCard>
               ))}
             </div>
@@ -335,6 +358,15 @@ export function Products() {
             <DialogTitle>{editTarget ? "Modifier Produit" : "Nouveau Produit"}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="product-code">Code</Label>
+              <Input
+                id="product-code"
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                placeholder="Ex: CM1100"
+              />
+            </div>
             <div className="space-y-2">
               <Label htmlFor="product-name">Nom *</Label>
               <Input
@@ -361,12 +393,13 @@ export function Products() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="product-price">Prix (MAD) *</Label>
+              <Label htmlFor="product-price">Prix (MAD)</Label>
               <Input
                 id="product-price"
                 type="number"
                 min="0"
                 step="0.01"
+                placeholder="Laisser vide si prix inconnu"
                 value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
               />

@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+import { Combobox } from "../ui/combobox";
 import { CreateClientDialog } from "./CreateClientDialog";
 import { fetchClients } from "@/services/clientService";
 import type { Client } from "@/types/clients";
@@ -38,6 +32,16 @@ export function ClientSelectField({
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const options = useMemo(
+    () =>
+      clients.map((client) => ({
+        value: client.id,
+        label: formatClientLabel(client),
+        keywords: `${client.name} ${client.company} ${client.city ?? ""} ${client.phone ?? ""} ${client.email ?? ""}`,
+      })),
+    [clients],
+  );
 
   const loadClients = useCallback(async () => {
     setLoading(true);
@@ -104,18 +108,15 @@ export function ClientSelectField({
             </Button>
           </div>
         ) : (
-          <Select value={value} onValueChange={onChange} disabled={disabled}>
-            <SelectTrigger>
-              <SelectValue placeholder="Sélectionner un client" />
-            </SelectTrigger>
-            <SelectContent>
-              {clients.map((client) => (
-                <SelectItem key={client.id} value={client.id}>
-                  {formatClientLabel(client)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            options={options}
+            value={value}
+            onChange={onChange}
+            disabled={disabled}
+            placeholder="Sélectionner un client"
+            searchPlaceholder="Rechercher un client..."
+            emptyText="Aucun client trouvé."
+          />
         )}
       </div>
 

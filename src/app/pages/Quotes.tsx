@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, FileText, Loader2, Sparkles, ArrowRightLeft, Trash2 } from "lucide-react";
+import { Search, Plus, FileText, Loader2, Sparkles, ArrowRightLeft, Truck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -180,8 +180,16 @@ export function Quotes() {
   const handleConvertInvoice = () =>
     runAction("invoice", async () => {
       if (!selectedQuoteId) return;
-      const invoice = await convertQuote(selectedQuoteId);
+      const invoice = await convertQuote(selectedQuoteId, "invoice");
       toast.success(`Facture ${invoice.id} créée`);
+      await refreshPreview();
+    });
+
+  const handleConvertDeliveryNote = () =>
+    runAction("delivery_note", async () => {
+      if (!selectedQuoteId) return;
+      const deliveryNote = await convertQuote(selectedQuoteId, "delivery_note");
+      toast.success(`Bon de livraison ${deliveryNote.id} créé`);
       await refreshPreview();
     });
 
@@ -326,6 +334,15 @@ export function Quotes() {
               >
                 {actionLoading === "invoice" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-1" />}
                 → Facture
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!actionLoading}
+                onClick={() => void handleConvertDeliveryNote()}
+              >
+                {actionLoading === "delivery_note" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4 mr-1" />}
+                → Bon de livraison
               </Button>
               <Button
                 size="sm"

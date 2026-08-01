@@ -14,7 +14,9 @@ export async function fetchQuote(id: string): Promise<Quote> {
   return apiFetch<Quote>(documentIdPath("/documents/quotes", id));
 }
 
-export async function convertQuote(id: string, target: "invoice" = "invoice"): Promise<Invoice> {
+export async function convertQuote(id: string, target: "invoice"): Promise<Invoice>;
+export async function convertQuote(id: string, target: "delivery_note"): Promise<DeliveryNote>;
+export async function convertQuote(id: string, target: "invoice" | "delivery_note" = "invoice"): Promise<Invoice | DeliveryNote> {
   return apiFetch(documentIdPath("/documents/quotes", id, "/convert"), {
     method: "POST",
     body: JSON.stringify({ target }),
