@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, it } from "node:test";
 import {
   DEV_SEQUENCE_START,
+  nextDocumentNumber,
   parseQuoteSequenceFromId,
   resolveNextDevisSequence,
 } from "./counters.ts";
+
+const originalFixturePath = process.env.DOCUMENTS_FIXTURE_PATH;
+
+afterEach(async () => {
+  if (originalFixturePath === undefined) {
+    delete process.env.DOCUMENTS_FIXTURE_PATH;
+  } else {
+    process.env.DOCUMENTS_FIXTURE_PATH = originalFixturePath;
+  }
+});
 
 describe("parseQuoteSequenceFromId", () => {
   it("parses modern DEVIS ids", () => {
@@ -32,5 +46,31 @@ describe("resolveNextDevisSequence", () => {
     assert.equal(resolveNextDevisSequence(0, 224), 225);
     assert.equal(resolveNextDevisSequence(50, 224), 225);
     assert.equal(resolveNextDevisSequence(0, 300), 301);
+  });
+});
+
+describe("nextDocumentNumber", () => {
+  it("uses legacy fixture quotes when no database quotes exist", async () => {
+    const tempDir = await mkdtemp(path.join(tmpdir(), "counters-"));
+    const fixturePath = path.join(tempDir, "db.json");
+    await writeFile(fixturePath, JSON.stringify({ quotes: [{ id: "DEV-2026-236" }] }));
+    process.env.DOCUMENTS_FIXTURE_PATH = fixturePath;
+
+    const db = {
+      quote: {
+        findMany: async () => [],
+      },
+      documentCounter: {
+        findUnique: async () => null,
+        upsert: async () => undefined,
+      },
+    };
+
+    const yearShort = String(new Date().getFullYear()).slice(-2);
+    const result = await nextDocumentNumber("org-1", "DEV", db as never);
+
+    assert.equal(result, `DEVIS 0237-${yearShort}`);
+
+    await rm(tempDir, { recursive: true, force: true });
   });
 });
