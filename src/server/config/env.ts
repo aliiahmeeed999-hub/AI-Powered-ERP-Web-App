@@ -66,7 +66,7 @@ export function validateProductionEnv(): void {
   }
 
   if (!isSmtpConfigured) {
-    throw new Error("Production requires SMTP_HOST (and SMTP_USER/SMTP_PASSWORD for authenticated relays)");
+    console.warn("SMTP_HOST not set — email-dependent features (password reset, notifications) are disabled");
   }
 
   if (env.SMTP_HOST && (!env.SMTP_USER || !env.SMTP_PASSWORD)) {
