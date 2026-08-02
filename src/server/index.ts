@@ -6,7 +6,6 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 import { env, isOpenAIConfigured, isSmtpConfigured, requireJwtSecrets, validateProductionEnv } from "./config/env.js";
 import { probeOpenAI } from "./lib/ai/openaiHealth.js";
 import { connectDatabase, disconnectDatabase } from "./lib/prisma.js";
@@ -26,8 +25,7 @@ import usersRoutes from "./modules/users/users.routes.js";
 import aiRoutes from "./modules/ai/ai.routes.js";
 import { initSocketServer } from "./realtime/socketServer.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const distPath = path.join(__dirname, "..", "..", "dist");
+const distPath = path.join(process.cwd(), "dist");
 const serveFrontend = env.NODE_ENV === "production" || fs.existsSync(distPath);
 
 const aiLimiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
