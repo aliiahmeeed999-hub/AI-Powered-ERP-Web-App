@@ -104,7 +104,7 @@ export function Products() {
       code: product.code ?? "",
       name: product.name,
       description: product.description ?? "",
-      category: product.category,
+      category: product.category ?? "",
       price: product.priceValue != null ? String(product.priceValue) : "",
     });
     setDialogOpen(true);
@@ -112,8 +112,8 @@ export function Products() {
 
   const handleSave = async () => {
     const priceValue = form.price.trim() === "" ? null : parseFloat(form.price);
-    if (!form.name.trim() || !form.category.trim() || (priceValue !== null && Number.isNaN(priceValue))) {
-      const message = "Nom et catégorie requis, prix invalide";
+    if (!form.name.trim() || (priceValue !== null && Number.isNaN(priceValue))) {
+      const message = "Nom requis, prix invalide";
       setError(message);
       toast.error(message);
       return;
@@ -125,7 +125,7 @@ export function Products() {
         code: form.code.trim() || undefined,
         name: form.name.trim(),
         description: form.description.trim() || undefined,
-        category: form.category.trim(),
+        category: form.category.trim() || undefined,
         priceValue,
       };
 
@@ -298,7 +298,11 @@ export function Products() {
                       {product.description || "—"}
                     </TableCell>
                     <TableCell className="px-4 py-3">
-                      <Badge variant="outline">{product.category}</Badge>
+                      {product.category ? (
+                        <Badge variant="outline">{product.category}</Badge>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="px-4 py-3 font-semibold">{product.price ?? "—"}</TableCell>
                     <TableCell className="px-4 py-3 text-right">
@@ -323,7 +327,9 @@ export function Products() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-semibold">{product.name}</p>
-                        <Badge variant="outline" className="mt-1">{product.category}</Badge>
+                        {product.category ? (
+                          <Badge variant="outline" className="mt-1">{product.category}</Badge>
+                        ) : null}
                       </div>
                     </div>
                     <ClientRowActions
@@ -385,11 +391,12 @@ export function Products() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="product-category">Catégorie *</Label>
+              <Label htmlFor="product-category">Catégorie</Label>
               <Input
                 id="product-category"
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
+                placeholder="Laisser vide si sans catégorie"
               />
             </div>
             <div className="space-y-2">

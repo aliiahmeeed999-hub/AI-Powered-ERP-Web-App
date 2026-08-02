@@ -3,7 +3,7 @@ export interface Product {
   code?: string | null;
   name: string;
   description?: string | null;
-  category: string;
+  category: string | null;
   price: string | null;
   priceValue?: number | null;
 }

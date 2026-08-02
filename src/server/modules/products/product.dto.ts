@@ -8,7 +8,7 @@ export const createProductSchema = z.object({
   code: z.string().trim().min(1).optional().nullable(),
   name: z.string().min(1, "Nom requis"),
   description: z.string().optional(),
-  category: z.string().min(1, "Catégorie requise"),
+  category: z.string().trim().optional().nullable(),
   price: priceSchema.optional(),
 });
 
@@ -47,7 +47,7 @@ export const importApplySchema = z.object({
       z.object({
         code: z.string().trim().min(1),
         name: z.string().trim().min(1),
-        category: z.string().trim().min(1, "Catégorie requise"),
+        category: z.string().trim().optional().nullable(),
         price: priceSchema.optional(),
       }),
     )

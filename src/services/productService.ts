@@ -60,7 +60,7 @@ export interface ImportPreviewRow {
 
 export interface ImportApplyPayload {
   assignments: Array<{ code: string; productId: string }>;
-  creates: Array<{ code: string; name: string; category: string; price?: number | null }>;
+  creates: Array<{ code: string; name: string; category?: string | null; price?: number | null }>;
 }
 
 export interface ImportApplyResult {

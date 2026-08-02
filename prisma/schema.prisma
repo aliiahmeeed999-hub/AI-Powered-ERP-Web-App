@@ -244,7 +244,7 @@ model Product {
   code           String?
   name           String
   description    String?
-  category       String
+  category       String?
   price          Float?
   stock          String   @default("Illimité")
   status         String   @default("Actif")

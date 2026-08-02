@@ -144,10 +144,6 @@ export function ImportProductCodesDialog({ open, onOpenChange, onImported }: Imp
 
   const applyBulkCreate = () => {
     const category = bulkCategory.trim();
-    if (!category) {
-      toast.error("Renseignez une catégorie avant d'appliquer");
-      return;
-    }
     let affected = 0;
     setRows((prev) =>
       prev.map((row) => {
@@ -165,7 +161,7 @@ export function ImportProductCodesDialog({ open, onOpenChange, onImported }: Imp
 
   const summary = useMemo(() => {
     const assign = rows.filter((r) => r.action === "assign" && r.assignProductId).length;
-    const create = rows.filter((r) => r.action === "create" && r.createCategory.trim()).length;
+    const create = rows.filter((r) => r.action === "create").length;
     const skip = rows.length - assign - create;
     return { assign, create, skip };
   }, [rows]);
@@ -175,11 +171,11 @@ export function ImportProductCodesDialog({ open, onOpenChange, onImported }: Imp
       .filter((r) => r.action === "assign" && r.assignProductId)
       .map((r) => ({ code: r.code, productId: r.assignProductId }));
     const creates = rows
-      .filter((r) => r.action === "create" && r.createCategory.trim())
+      .filter((r) => r.action === "create")
       .map((r) => ({
         code: r.code,
         name: r.name,
-        category: r.createCategory.trim(),
+        category: r.createCategory.trim() || null,
         price: r.createPrice.trim() === "" ? null : Number(r.createPrice),
       }));
 
@@ -316,7 +312,7 @@ export function ImportProductCodesDialog({ open, onOpenChange, onImported }: Imp
                   {row.action === "create" ? (
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">Catégorie *</Label>
+                        <Label className="text-xs text-muted-foreground">Catégorie</Label>
                         <Input
                           value={row.createCategory}
                           onChange={(e) => updateRow(index, { createCategory: e.target.value })}

@@ -33,7 +33,7 @@ export async function listProducts(organizationId: string, search?: string) {
   });
 
   const products = rows.map(mapProduct);
-  const categories = [...new Set(products.map((p) => p.category))];
+  const categories = [...new Set(products.map((p) => p.category).filter((c): c is string => !!c))];
 
   return {
     products,
@@ -52,7 +52,7 @@ export async function createProduct(organizationId: string, data: CreateProductD
         code: data.code?.trim() || null,
         name: data.name.trim(),
         description: data.description?.trim() || null,
-        category: data.category.trim(),
+        category: data.category?.trim() || null,
         price: data.price ?? null,
         stock: "Illimité",
         status: "Actif",
@@ -78,7 +78,7 @@ export async function updateProduct(organizationId: string, id: string, data: Up
         ...(data.code !== undefined && { code: data.code?.trim() || null }),
         ...(data.name !== undefined && { name: data.name.trim() }),
         ...(data.description !== undefined && { description: data.description.trim() || null }),
-        ...(data.category !== undefined && { category: data.category.trim() }),
+        ...(data.category !== undefined && { category: data.category?.trim() || null }),
         ...(data.price !== undefined && { price: data.price }),
       },
     });
@@ -187,7 +187,7 @@ export async function applyProductCodeImport(
           organizationId,
           code: item.code,
           name: item.name,
-          category: item.category,
+          category: item.category?.trim() || null,
           price: item.price ?? null,
           stock: "Illimité",
           status: "Actif",
