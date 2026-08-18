@@ -23,6 +23,12 @@
     "docker:down": "docker compose down",
     "docker:prod": "docker compose -f docker-compose.prod.yml up -d --build",
     "docker:prod:down": "docker compose -f docker-compose.prod.yml down",
+    "railway:login": "railway login",
+    "railway:init": "railway init",
+    "railway:up": "railway up --detach",
+    "railway:logs": "railway logs",
+    "railway:open": "railway open",
+    "railway:seed": "railway run npm run db:seed",
     "test": "node --import tsx --test src/server/lib/*.test.ts src/server/lib/ai/*.test.ts src/server/lib/documents/*.test.ts src/server/lib/products/*.test.ts src/server/modules/ai/*.test.ts src/lib/documentTemplates/*.test.ts",
     "test:e2e": "node --import tsx scripts/test-e2e.ts"
   },
@@ -106,6 +112,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@railway/cli": "^5.23.3",
     "@tailwindcss/vite": "4.1.12",
     "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.17",

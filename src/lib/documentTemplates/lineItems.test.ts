@@ -16,6 +16,42 @@ describe("document line items", () => {
     assert.equal(items[0].total, 1800);
   });
 
+  it("preserves real qty/unitPrice on a single line even when its label matches the auto-derived service summary", () => {
+    // Regression test: a manually-entered single line (qty 3 @ 199 MAD = 597 total) whose
+    // description is the only line, so `service` (auto-derived by joining line
+    // descriptions) is identical to this line's own description. This must NOT be
+    // mistaken for a synthetic single-line summary and must not corrupt qty/unitPrice.
+    const stored = [{ description: "Achat d'un cable 200m", quantity: 3, unitPrice: 199, total: 597 }];
+    assert.equal(shouldUseStoredLineItems(stored, "Achat d'un cable 200m", "quote"), true);
+    const items = buildTemplateLineItems("Achat d'un cable 200m", 597, "quote", stored);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].quantity, 3);
+    assert.equal(items[0].unitPrice, 199);
+    assert.equal(items[0].total, 597);
+  });
+
+  it("preserves qty/unitPrice across multiple manually-entered lines with different values", () => {
+    const stored = [
+      { description: "Achat d'un cable 200m", quantity: 3, unitPrice: 199, total: 597 },
+      { description: "Main d'oeuvre installation", quantity: 2, unitPrice: 350, total: 700 },
+    ];
+    const service = stored.map((item) => item.description).join(", ");
+    assert.equal(shouldUseStoredLineItems(stored, service, "quote"), true);
+    const items = buildTemplateLineItems(service, 1297, "quote", stored);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].quantity, 3);
+    assert.equal(items[0].unitPrice, 199);
+    assert.equal(items[0].total, 597);
+    assert.equal(items[1].quantity, 2);
+    assert.equal(items[1].unitPrice, 350);
+    assert.equal(items[1].total, 700);
+
+    const totals = computeLineTotals(items, 0.2);
+    assert.equal(totals.totalHT, 1297);
+    assert.equal(totals.vat, 259.4);
+    assert.equal(totals.totalTTC, 1556.4);
+  });
+
   it("falls back to simple quote line when labor is not mentioned", () => {
     const stored = [{ description: "Climatisation", quantity: 1, unitPrice: 1800, total: 1800 }];
     assert.equal(shouldUseStoredLineItems(stored, "Climatisation", "quote"), false);

@@ -105,7 +105,29 @@ Copiez `.env.example` vers `.env` et renseignez au minimum :
 
 Ce projet inclut un `Dockerfile` prêt pour Railway (frontend + API + migrations Prisma).
 
-### 1. Créer le projet Railway
+### Option A — Depuis ce dossier (sans GitHub)
+
+Depuis la racine du projet :
+
+```powershell
+npm install
+npm run railway:login    # une seule fois — ouvre le navigateur
+npm run railway:init     # crée ou lie un projet Railway
+npx railway add --database postgres
+npm run railway:open     # définir les variables d'environnement (voir tableau ci-dessous)
+npm run railway:up       # envoie CE dossier et build via Docker
+npm run railway:seed     # première fois seulement
+```
+
+Ou lancez le script guidé :
+
+```powershell
+.\scripts\railway-deploy.ps1
+```
+
+> `railway up` upload le contenu local du dossier — **pas besoin de GitHub**.
+
+### Option B — Depuis GitHub
 
 1. Connectez [Railway](https://railway.com) à GitHub et créez un **New Project → Deploy from GitHub repo**.
 2. Sélectionnez `AI-Powered-ERP-Web-App` (branche `main`).

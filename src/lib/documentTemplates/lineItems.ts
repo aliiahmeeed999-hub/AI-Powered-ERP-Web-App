@@ -33,6 +33,18 @@ function isGenericServiceLine(stored: StoredLineItem[], service: string): boolea
   const item = stored[0];
   if (item.isSection || item.code) return false;
 
+  // Only treat a single line as an auto-generated summary (safe to discard and rebuild
+  // from `service` + `amountHT`) when its own numbers already collapse to exactly that
+  // shape: quantity 1, unit price === total. A real structured line — e.g. quantity 3 at
+  // 199 MAD, or quantity 1 with a discount making unitPrice != total — must never be
+  // discarded just because its label happens to equal the auto-derived service summary,
+  // which it always will for a genuinely single-line document (the summary is literally
+  // built from that line's own description).
+  const quantity = item.quantity ?? 1;
+  const unitPrice = item.unitPrice ?? item.total ?? 0;
+  const total = item.total ?? 0;
+  if (quantity !== 1 || Math.abs(unitPrice - total) >= 0.01) return false;
+
   const label = (item.label ?? item.description ?? "").trim().toLowerCase();
   const svc = service.trim().toLowerCase();
   if (!label || !svc) return false;
