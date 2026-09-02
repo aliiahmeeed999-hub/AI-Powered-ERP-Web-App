@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, FileText, Loader2, Sparkles, ArrowRightLeft, Truck, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search, Plus, FileText, Loader2, Sparkles, ArrowRightLeft, Truck, Trash2, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -28,13 +28,25 @@ import { DocumentPreviewPanel } from "../components/documents/DocumentPreviewPan
 import { DocumentLineItemsPanel } from "../components/documents/DocumentLineItemsPanel";
 import { DocumentDeleteDialog } from "../components/documents/DocumentDeleteDialog";
 import { DocumentDetailsPanel } from "../components/documents/DocumentDetailsPanel";
+import { DocumentListPager } from "../components/documents/DocumentListPager";
+import { DocumentModeSwitch, type DocumentViewMode } from "../components/documents/DocumentModeSwitch";
 import { mapQuoteToDocument } from "@/lib/documentTemplates/mapDocumentData";
 import type { DocumentLineItemInput } from "@/types/lineItems";
 import type { Quote } from "@/types/documents";
 import { MobileRecordCard, MobileRecordRow } from "../components/ui/mobile-record-card";
 
+const PAGE_SIZE = 12;
+
 function formatMad(value: number): string {
   return `${value.toLocaleString("fr-FR")} MAD`;
+}
+
+function matchesQuery(quote: Quote, query: string): boolean {
+  if (!query) return true;
+  return (
+    quote.id.toLowerCase().includes(query) ||
+    quote.client.toLowerCase().includes(query)
+  );
 }
 
 type QuoteDetail = Quote & {
@@ -47,7 +59,9 @@ type QuoteDetail = Quote & {
 };
 
 export function Quotes() {
+  const [mode, setMode] = useState<DocumentViewMode>("list");
   const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof fetchDocumentStats>> | null>(null);
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -73,35 +87,58 @@ export function Quotes() {
 
   const filteredQuotes = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return quotes.filter((quote) => {
-      if (!query) return true;
-      return (
-        quote.id.toLowerCase().includes(query) ||
-        quote.client.toLowerCase().includes(query)
-      );
-    });
+    return quotes.filter((quote) => matchesQuery(quote, query));
   }, [quotes, searchQuery]);
 
+  const pageCount = Math.max(1, Math.ceil(filteredQuotes.length / PAGE_SIZE));
+
+  const pagedQuotes = useMemo(
+    () => filteredQuotes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredQuotes, page],
+  );
+
   useEffect(() => {
-    if (filteredQuotes.length === 0) {
-      setSelectedQuoteId(null);
+    setPage(1);
+  }, [searchQuery]);
+
+  // Deleting the last row of the final page can leave `page` past the end.
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
+  // Read inside stable callbacks so they stay referentially stable —
+  // useDocumentIdFromUrl keeps its callback in an effect dependency list.
+  const quotesRef = useRef(quotes);
+  useEffect(() => {
+    quotesRef.current = quotes;
+  }, [quotes]);
+
+  /** Opens a quote in Aperçu mode, pulling its page into view behind it. */
+  const openQuote = useCallback((id: string) => {
+    setSelectedQuoteId(id);
+    setMode("preview");
+    const index = quotesRef.current.findIndex((quote) => quote.id === id);
+    if (index >= 0) setPage(Math.floor(index / PAGE_SIZE) + 1);
+  }, []);
+
+  const showList = useCallback(() => {
+    setMode("list");
+    // Drop ?id= so returning to the list is not immediately undone by the
+    // deep-link effect re-selecting the same document.
+    clearDocumentIdFromUrl();
+  }, [clearDocumentIdFromUrl]);
+
+  const handleModeChange = (next: DocumentViewMode) => {
+    if (next === "list") showList();
+    else if (selectedQuoteId) setMode("preview");
+  };
+
+  const quoteIds = useMemo(() => quotes.map((quote) => quote.id), [quotes]);
+  useDocumentIdFromUrl(openQuote, quoteIds, !loading);
+
+  useEffect(() => {
+    if (!selectedQuoteId) {
       setPreviewQuote(null);
-      return;
-    }
-
-    const stillVisible = filteredQuotes.some((quote) => quote.id === selectedQuoteId);
-    if (!selectedQuoteId || !stillVisible) {
-      setSelectedQuoteId(filteredQuotes[0].id);
-    }
-  }, [filteredQuotes, selectedQuoteId]);
-
-  useEffect(() => {
-    if (!selectedQuoteId || loading) {
-      if (!selectedQuoteId) setPreviewQuote(null);
-      return;
-    }
-
-    if (!filteredQuotes.some((quote) => quote.id === selectedQuoteId)) {
       return;
     }
 
@@ -114,7 +151,7 @@ export function Quotes() {
       })
       .catch((err) => {
         if (cancelled) return;
-        const fallback = filteredQuotes.find((quote) => quote.id === selectedQuoteId);
+        const fallback = quotesRef.current.find((quote) => quote.id === selectedQuoteId);
         if (fallback) setPreviewQuote(fallback as QuoteDetail);
         else toast.error(err instanceof Error ? err.message : "Erreur de chargement du devis");
       })
@@ -125,21 +162,14 @@ export function Quotes() {
     return () => {
       cancelled = true;
     };
-  }, [selectedQuoteId, filteredQuotes, loading]);
-
-  const handleSelectQuote = (id: string) => {
-    setSelectedQuoteId(id);
-  };
-
-  const quoteIds = useMemo(() => quotes.map((quote) => quote.id), [quotes]);
-  useDocumentIdFromUrl(handleSelectQuote, quoteIds, !loading);
+  }, [selectedQuoteId]);
 
   const handleCreate = async (payload: { clientId: string; lineItems: Array<{ description: string; quantity: number; unitPrice: number; productId?: string }> }) => {
     const quote = await createQuote(payload);
     toast.success(`Devis ${quote.id} créé`);
-    setSelectedQuoteId(quote.id);
     await reload();
     await loadStats();
+    openQuote(quote.id);
   };
 
   const handleLineItemsSaved = (items: DocumentLineItemInput[]) => {
@@ -196,17 +226,10 @@ export function Quotes() {
   const handleDelete = async () => {
     if (!selectedQuoteId) return;
     await deleteQuote(selectedQuoteId);
-    clearDocumentIdFromUrl();
+    setSelectedQuoteId(null);
     setPreviewQuote(null);
-    const fresh = await reload({ silent: true });
-    const query = searchQuery.trim().toLowerCase();
-    const visible = fresh?.filter(
-      (quote) =>
-        !query ||
-        quote.id.toLowerCase().includes(query) ||
-        quote.client.toLowerCase().includes(query),
-    );
-    setSelectedQuoteId(visible?.[0]?.id ?? null);
+    showList();
+    await reload({ silent: true });
     toast.success("Devis supprimé");
     await loadStats();
   };
@@ -219,15 +242,224 @@ export function Quotes() {
     );
   }
 
+  const listSummary = (
+    <>
+      <span className="font-medium text-foreground">
+        {stats?.quotes.total ?? quotes.length}
+      </span>{" "}
+      devis
+      {searchQuery.trim() && filteredQuotes.length !== quotes.length
+        ? ` · ${filteredQuotes.length} affiché(s)`
+        : ""}{" "}
+      · Montant total{" "}
+      <span className="font-medium text-foreground">
+        {formatMad(stats?.quotes.totalAmount ?? 0)}
+      </span>
+    </>
+  );
+
   return (
     <div className="erp-page">
-      <div className="erp-page-header">
-        <div />
-        <Button className="w-full bg-primary hover:bg-primary/90 sm:w-auto" onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-2 h-5 w-5" />
-          Nouveau Devis
-        </Button>
-      </div>
+      {/* The island — one panel that switches between Devis and Aperçu */}
+      <Card className="overflow-hidden p-0">
+        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <DocumentModeSwitch
+              mode={mode}
+              onModeChange={handleModeChange}
+              listLabel="Devis"
+              listIcon={FileText}
+              previewIcon={Eye}
+              previewDisabled={!selectedQuoteId}
+            />
+            {mode === "preview" && previewQuote ? (
+              <span className="truncate text-sm font-medium text-foreground">
+                {previewQuote.id}
+              </span>
+            ) : null}
+          </div>
+
+          <Button
+            className="w-full bg-primary hover:bg-primary/90 sm:w-auto"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus className="mr-2 h-5 w-5" />
+            Nouveau Devis
+          </Button>
+        </div>
+
+        {mode === "list" ? (
+          <>
+            <div className="border-b border-border p-4">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Rechercher un devis..."
+                  className="pl-9 bg-input-background"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {filteredQuotes.length === 0 ? (
+              <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+                Aucun devis trouvé
+              </div>
+            ) : (
+              <>
+                <div className="erp-table-scroll hidden md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Numéro</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Montant TTC</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pagedQuotes.map((quote) => (
+                        <TableRow
+                          key={quote.id}
+                          className={`cursor-pointer transition-colors ${
+                            selectedQuoteId === quote.id ? "erp-row-selected" : "hover:bg-muted/50"
+                          }`}
+                          onClick={() => openQuote(quote.id)}
+                        >
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <FileText className="w-4 h-4 text-primary" />
+                              <span className="font-medium">{quote.id}</span>
+                              {quote.aiGenerated && (
+                                <Badge variant="outline" className="text-[10px] border-primary text-primary">
+                                  <Sparkles className="w-3 h-3 mr-1" />
+                                  IA
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>{quote.client}</TableCell>
+                          <TableCell>{quote.date}</TableCell>
+                          <TableCell className="font-medium">{quote.amount}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="space-y-3 p-4 md:hidden">
+                  {pagedQuotes.map((quote) => (
+                    <MobileRecordCard
+                      key={quote.id}
+                      selected={selectedQuoteId === quote.id}
+                      onClick={() => openQuote(quote.id)}
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-4 w-4 shrink-0 text-primary" />
+                        <span className="font-semibold">{quote.id}</span>
+                        {quote.aiGenerated && (
+                          <Badge variant="outline" className="text-[10px] border-primary text-primary">
+                            IA
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-3 space-y-2">
+                        <MobileRecordRow label="Client" value={quote.client} />
+                        <MobileRecordRow label="Date" value={quote.date} />
+                        <MobileRecordRow label="Montant" value={quote.amount} />
+                      </div>
+                    </MobileRecordCard>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <DocumentListPager
+              page={page}
+              pageCount={pageCount}
+              summary={listSummary}
+              onPageChange={setPage}
+            />
+          </>
+        ) : (
+          /* Aperçu — one spaced action strip, document follows below */
+          <div className="flex flex-wrap items-center gap-2 p-4">
+            <Button
+              size="sm"
+              className="bg-primary hover:bg-primary/90"
+              disabled={!!actionLoading || !previewQuote}
+              onClick={() => void handleConvertInvoice()}
+            >
+              {actionLoading === "invoice" ? (
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowRightLeft className="mr-1 h-4 w-4" />
+              )}
+              → Facture
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!!actionLoading || !previewQuote}
+              onClick={() => void handleConvertDeliveryNote()}
+            >
+              {actionLoading === "delivery_note" ? (
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+              ) : (
+                <Truck className="mr-1 h-4 w-4" />
+              )}
+              → Bon de livraison
+            </Button>
+
+            <Button
+              size="sm"
+              variant="destructive"
+              className="ml-auto"
+              disabled={!!actionLoading || !previewQuote}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="mr-1 h-4 w-4" />
+              Supprimer
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {error && <Card className="erp-alert-error">{error}</Card>}
+
+      {mode === "preview" ? (
+        previewLoading ? (
+          <Card className="flex h-64 items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </Card>
+        ) : previewQuote ? (
+          <>
+            <DocumentPreviewPanel
+              title=""
+              data={mapQuoteToDocument(previewQuote)}
+              hideTitle
+            />
+            <DocumentDetailsPanel
+              documentType="quote"
+              document={previewQuote}
+              onUpdated={(updated) => {
+                setPreviewQuote(updated as QuoteDetail);
+                void reload();
+                void loadStats();
+              }}
+              onIdChanged={(newId) => setSelectedQuoteId(newId)}
+            />
+            <DocumentLineItemsPanel
+              documentType="quote"
+              documentId={selectedQuoteId}
+              lineItems={previewQuote.lineItems as DocumentLineItemInput[] | undefined}
+              onSaved={handleLineItemsSaved}
+              updateLineItems={updateQuoteLineItems}
+            />
+          </>
+        ) : null
+      ) : null}
 
       <CreateDocumentDialog
         open={createOpen}
@@ -236,168 +468,13 @@ export function Quotes() {
         onSubmit={handleCreate}
       />
 
-      {error && (
-        <Card className="erp-alert-error">{error}</Card>
-      )}
-
-      <Card className="p-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            placeholder="Rechercher un devis..."
-            className="pl-9 bg-input-background"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </Card>
-
-      <Card>
-        <div className="erp-table-scroll hidden md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Numéro</TableHead>
-              <TableHead>Client</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Montant TTC</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredQuotes.map((quote) => (
-              <TableRow
-                key={quote.id}
-                className={`cursor-pointer transition-colors ${
-                  selectedQuoteId === quote.id ? "erp-row-selected" : "hover:bg-muted/50"
-                }`}
-                onClick={() => handleSelectQuote(quote.id)}
-              >
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-primary" />
-                    <span className="font-medium">{quote.id}</span>
-                    {quote.aiGenerated && (
-                      <Badge variant="outline" className="text-[10px] border-primary text-primary">
-                        <Sparkles className="w-3 h-3 mr-1" />
-                        IA
-                      </Badge>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>{quote.client}</TableCell>
-                <TableCell>{quote.date}</TableCell>
-                <TableCell className="font-medium">{quote.amount}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        </div>
-        <div className="space-y-3 p-4 md:hidden">
-          {filteredQuotes.map((quote) => (
-            <MobileRecordCard
-              key={quote.id}
-              selected={selectedQuoteId === quote.id}
-              onClick={() => handleSelectQuote(quote.id)}
-            >
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 shrink-0 text-primary" />
-                <span className="font-semibold">{quote.id}</span>
-                {quote.aiGenerated && (
-                  <Badge variant="outline" className="text-[10px] border-primary text-primary">
-                    IA
-                  </Badge>
-                )}
-              </div>
-              <div className="mt-3 space-y-2">
-                <MobileRecordRow label="Client" value={quote.client} />
-                <MobileRecordRow label="Date" value={quote.date} />
-                <MobileRecordRow label="Montant" value={quote.amount} />
-              </div>
-            </MobileRecordCard>
-          ))}
-        </div>
-      </Card>
-
-      {previewLoading ? (
-        <Card className="flex h-48 items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        </Card>
-      ) : (
-        <>
-          {previewQuote ? (
-            <Card className="flex flex-wrap items-center gap-2 p-4">
-              <Button
-                size="sm"
-                className="bg-primary hover:bg-primary/90"
-                disabled={!!actionLoading}
-                onClick={() => void handleConvertInvoice()}
-              >
-                {actionLoading === "invoice" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-1" />}
-                → Facture
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!actionLoading}
-                onClick={() => void handleConvertDeliveryNote()}
-              >
-                {actionLoading === "delivery_note" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4 mr-1" />}
-                → Bon de livraison
-              </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={!!actionLoading}
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 className="h-4 w-4 mr-1" />
-                Supprimer
-              </Button>
-            </Card>
-          ) : null}
-          <DocumentDeleteDialog
-            open={deleteOpen}
-            onOpenChange={setDeleteOpen}
-            documentLabel="le devis"
-            documentId={previewQuote?.id ?? ""}
-            onConfirm={handleDelete}
-          />
-          <DocumentPreviewPanel
-            title={`Aperçu Devis - ${previewQuote?.id ?? "—"}`}
-            data={previewQuote ? mapQuoteToDocument(previewQuote) : null}
-          />
-          <DocumentDetailsPanel
-            documentType="quote"
-            document={previewQuote}
-            onUpdated={(updated) => {
-              setPreviewQuote(updated as QuoteDetail);
-              void reload();
-              void loadStats();
-            }}
-            onIdChanged={(newId) => setSelectedQuoteId(newId)}
-          />
-          <DocumentLineItemsPanel
-            documentType="quote"
-            documentId={selectedQuoteId}
-            lineItems={previewQuote?.lineItems as DocumentLineItemInput[] | undefined}
-            onSaved={handleLineItemsSaved}
-            updateLineItems={updateQuoteLineItems}
-          />
-        </>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card className="p-6">
-          <p className="text-sm text-muted-foreground mb-1">Total Devis</p>
-          <p className="text-2xl font-semibold">{stats?.quotes.total ?? quotes.length}</p>
-        </Card>
-        <Card className="p-6">
-          <p className="text-sm text-muted-foreground mb-1">Montant Total</p>
-          <p className="text-2xl font-semibold text-primary">
-            {formatMad(stats?.quotes.totalAmount ?? 0)}
-          </p>
-        </Card>
-      </div>
+      <DocumentDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        documentLabel="le devis"
+        documentId={previewQuote?.id ?? ""}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }
